@@ -7,11 +7,13 @@ import '../theme/app_theme.dart';
 class FileIconWidget extends StatefulWidget {
   final FileItem item;
   final double size;
+  final Color? folderColor;
 
   const FileIconWidget({
     super.key,
     required this.item,
-    this.size = 52,
+    this.size = 64,
+    this.folderColor,
   });
 
   @override
@@ -275,6 +277,7 @@ class _FileIconWidgetState extends State<FileIconWidget> {
       overlay = Icons.font_download_rounded;
     }
 
+    final baseColor = widget.folderColor ?? AppTheme.esFolderBlue;
     return SizedBox(
       width: size,
       height: size,
@@ -283,18 +286,18 @@ class _FileIconWidgetState extends State<FileIconWidget> {
         children: [
           Icon(
             Icons.folder_rounded,
-            size: size * 1.06,
+            size: size * 1.12,
             color: item.isHidden
-                ? AppTheme.esFolderBlue.withValues(alpha: 0.5)
-                : AppTheme.esFolderBlue,
+                ? baseColor.withValues(alpha: 0.45)
+                : baseColor,
           ),
           if (overlay != null)
             Positioned(
-              bottom: size * 0.21,
+              bottom: size * 0.20,
               child: Icon(
                 overlay,
-                size: size * 0.34,
-                color: Colors.white.withValues(alpha: 0.94),
+                size: size * 0.36,
+                color: Colors.white,
               ),
             ),
         ],

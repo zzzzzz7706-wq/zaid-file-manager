@@ -35,74 +35,74 @@ class ThemePresetMeta {
 
 class AppTheme {
   static const String fontFamily = 'ArabicUI';
-  static const Color esBlue = Color(0xFF3385FF);
-  static const Color esFolderBlue = Color(0xFF56A0FF);
+  static const Color esBlue = Color(0xFF1B74E4);
+  static const Color esFolderBlue = Color(0xFF4C9AFF);
 
   static const List<ThemePresetMeta> presets = [
     ThemePresetMeta(
       preset: AppThemePreset.esClassic,
       title: 'الكلاسيكي',
-      subtitle: 'تصميم ES الأزرق النظيف والواضح',
+      subtitle: 'تصميم ES الأزرق الواضح والحاد',
       icon: Icons.folder_copy_rounded,
-      primary: Color(0xFF3385FF),
-      secondary: Color(0xFF56A0FF),
-      folderColor: Color(0xFF56A0FF),
-      bgGradient: [Color(0xFFF2F5FA), Color(0xFFFFFFFF)],
+      primary: Color(0xFF1B74E4),
+      secondary: Color(0xFF2196F3),
+      folderColor: Color(0xFF4C9AFF),
+      bgGradient: [Color(0xFFEEF3FA), Color(0xFFFFFFFF)],
       isDark: false,
     ),
     ThemePresetMeta(
       preset: AppThemePreset.winter,
       title: 'ثيم الشتاء',
-      subtitle: 'أجواء ثلجية باردة وندف ثلج ناعمة',
+      subtitle: 'أجواء ثلجية غنية وندف ثلج واضحة',
       icon: Icons.ac_unit_rounded,
-      primary: Color(0xFF1565C0),
-      secondary: Color(0xFF42A5F5),
-      folderColor: Color(0xFF29B6F6),
-      bgGradient: [Color(0xFFE3F2FD), Color(0xFFF1F8FF), Color(0xFFDBEFFE)],
+      primary: Color(0xFF0D47A1),
+      secondary: Color(0xFF1976D2),
+      folderColor: Color(0xFF0288D1),
+      bgGradient: [Color(0xFFB3E5FC), Color(0xFFE1F5FE), Color(0xFF90CAF9)],
       isDark: false,
     ),
     ThemePresetMeta(
       preset: AppThemePreset.summer,
       title: 'ثيم الصيف',
-      subtitle: 'إشراقة الشمس وأمواج البحر الصافية',
+      subtitle: 'شمس ساطعة وأمواج بحر فيروزية',
       icon: Icons.wb_sunny_rounded,
-      primary: Color(0xFF00838F),
-      secondary: Color(0xFFFFA000),
-      folderColor: Color(0xFF26A69A),
-      bgGradient: [Color(0xFFFFF8E1), Color(0xFFE0F7FA), Color(0xFFFFFDE7)],
+      primary: Color(0xFF006978),
+      secondary: Color(0xFFFF8F00),
+      folderColor: Color(0xFF00897B),
+      bgGradient: [Color(0xFFFFE082), Color(0xFF80DEEA), Color(0xFFB2EBF2)],
       isDark: false,
     ),
     ThemePresetMeta(
       preset: AppThemePreset.autumn,
       title: 'ثيم الخريف',
-      subtitle: 'أوراق الخريف الدافئة وألوان الغروب',
+      subtitle: 'أوراق خريف دافئة وألوان غروب غنية',
       icon: Icons.eco_rounded,
-      primary: Color(0xFFC64718),
-      secondary: Color(0xFFFF8F00),
-      folderColor: Color(0xFFEF6C00),
-      bgGradient: [Color(0xFFFFF3E0), Color(0xFFFFE8CC), Color(0xFFFFF8F0)],
+      primary: Color(0xFFBF360C),
+      secondary: Color(0xFFFF6F00),
+      folderColor: Color(0xFFE65100),
+      bgGradient: [Color(0xFFFFCC80), Color(0xFFFFAB91), Color(0xFFFFE0B2)],
       isDark: false,
     ),
     ThemePresetMeta(
       preset: AppThemePreset.spring,
       title: 'ثيم الربيع',
-      subtitle: 'أزهار الربيع والخضرة المشرقة',
+      subtitle: 'خضرة زاهية وأزهار ربيع مشرقة',
       icon: Icons.local_florist_rounded,
-      primary: Color(0xFF2E7D32),
-      secondary: Color(0xFFEC407A),
-      folderColor: Color(0xFF43A047),
-      bgGradient: [Color(0xFFE8F5E9), Color(0xFFFCE4EC), Color(0xFFF3FAF4)],
+      primary: Color(0xFF1B5E20),
+      secondary: Color(0xFFD81B60),
+      folderColor: Color(0xFF2E7D32),
+      bgGradient: [Color(0xFFA5D6A7), Color(0xFFF8BBD0), Color(0xFFC8E6C9)],
       isDark: false,
     ),
     ThemePresetMeta(
       preset: AppThemePreset.starryNight,
       title: 'الليلي أموليد',
-      subtitle: 'سماء مرصعة بالنجوم ومريحة للعين',
+      subtitle: 'سماء ليلية عميقة ونجوم لامعة',
       icon: Icons.nights_stay_rounded,
-      primary: Color(0xFF4C9AFF),
-      secondary: Color(0xFF00BCD4),
-      folderColor: Color(0xFF56A0FF),
-      bgGradient: [Color(0xFF070B14), Color(0xFF0F172A), Color(0xFF090E1A)],
+      primary: Color(0xFF2979FF),
+      secondary: Color(0xFF00E5FF),
+      folderColor: Color(0xFF4FC3F7),
+      bgGradient: [Color(0xFF050811), Color(0xFF0D1B3E), Color(0xFF070B16)],
       isDark: true,
     ),
   ];
@@ -115,7 +115,7 @@ class AppTheme {
   static ThemeData fromPreset(AppThemePreset preset) {
     final meta = metaOf(preset);
     if (meta.isDark) {
-      const card = Color(0xFF151C2B);
+      const card = Color(0xFF131D31);
       final scheme = ColorScheme.fromSeed(
         seedColor: meta.primary,
         primary: meta.primary,
@@ -129,7 +129,7 @@ class AppTheme {
         colorScheme: scheme,
         scaffoldBackgroundColor: meta.bgGradient.first,
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF0E1525),
+          backgroundColor: Color(0xFF0B1325),
           foregroundColor: Colors.white,
           elevation: 0,
           centerTitle: false,
@@ -142,11 +142,11 @@ class AppTheme {
           ),
         ),
         cardTheme: CardThemeData(
-          color: card.withValues(alpha: 0.92),
-          elevation: 0,
+          color: card.withValues(alpha: 0.90),
+          elevation: 1,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+            side: BorderSide(color: meta.secondary.withValues(alpha: 0.22)),
           ),
           margin: EdgeInsets.zero,
         ),
@@ -156,7 +156,7 @@ class AppTheme {
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         ),
         dividerTheme: DividerThemeData(
-          color: Colors.white.withValues(alpha: 0.08),
+          color: Colors.white.withValues(alpha: 0.10),
           thickness: 0.8,
           space: 1,
         ),
@@ -189,11 +189,12 @@ class AppTheme {
         ),
       ),
       cardTheme: CardThemeData(
-        color: Colors.white.withValues(alpha: 0.92),
-        elevation: 0,
+        color: Colors.white.withValues(alpha: 0.93),
+        elevation: 1.5,
+        shadowColor: meta.primary.withValues(alpha: 0.14),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: meta.primary.withValues(alpha: 0.08)),
+          side: BorderSide(color: meta.primary.withValues(alpha: 0.14)),
         ),
         margin: EdgeInsets.zero,
       ),
@@ -202,7 +203,7 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       dividerTheme: DividerThemeData(
-        color: Colors.grey.shade200,
+        color: Colors.grey.shade300,
         thickness: 0.8,
         space: 1,
       ),

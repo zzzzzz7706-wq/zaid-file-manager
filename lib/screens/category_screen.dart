@@ -8,7 +8,9 @@ import '../state/file_manager_controller.dart';
 import '../widgets/file_icon_widget.dart';
 import 'archive_viewer_screen.dart';
 import 'image_viewer_screen.dart';
+import 'music_player_screen.dart';
 import 'text_editor_screen.dart';
+import 'video_player_screen.dart';
 
 class CategoryScreen extends StatefulWidget {
   final FileManagerController controller;
@@ -87,6 +89,30 @@ class _CategoryScreenState extends State<CategoryScreen> {
           builder: (_) => ImageViewerScreen(
             imagePaths: imagePaths,
             initialIndex: imgIdx < 0 ? 0 : imgIdx,
+          ),
+        ),
+      );
+    } else if (item.isAudio) {
+      final audioPaths = _files.where((e) => e.isAudio).map((e) => e.path).toList();
+      final audIdx = audioPaths.indexOf(item.path);
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => MusicPlayerScreen(
+            audioPaths: audioPaths,
+            initialIndex: audIdx < 0 ? 0 : audIdx,
+          ),
+        ),
+      );
+    } else if (item.isVideo) {
+      final videoPaths = _files.where((e) => e.isVideo).map((e) => e.path).toList();
+      final vidIdx = videoPaths.indexOf(item.path);
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => VideoPlayerScreen(
+            videoPaths: videoPaths,
+            initialIndex: vidIdx < 0 ? 0 : vidIdx,
           ),
         ),
       );

@@ -7,7 +7,9 @@ import '../widgets/file_icon_widget.dart';
 import '../widgets/theme_background.dart';
 import 'archive_viewer_screen.dart';
 import 'image_viewer_screen.dart';
+import 'music_player_screen.dart';
 import 'text_editor_screen.dart';
+import 'video_player_screen.dart';
 
 class HomeDashboard extends StatelessWidget {
   final FileManagerController controller;
@@ -47,6 +49,22 @@ class HomeDashboard extends StatelessWidget {
         MaterialPageRoute(
           builder: (_) =>
               ImageViewerScreen(imagePaths: [item.path], initialIndex: 0),
+        ),
+      );
+    } else if (item.isAudio) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              MusicPlayerScreen(audioPaths: [item.path], initialIndex: 0),
+        ),
+      );
+    } else if (item.isVideo) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              VideoPlayerScreen(videoPaths: [item.path], initialIndex: 0),
         ),
       );
     } else if (item.isArchive) {

@@ -18,7 +18,7 @@ class ThemeBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final meta = AppTheme.metaOf(preset);
 
-    // Classic ES File Browser keeps pure crisp white for maximum file clarity
+    // Classic ES File Browser keeps pure crisp white for razor-sharp file clarity
     if (preset == AppThemePreset.esClassic && isBrowser) {
       return Container(color: Colors.white, child: child);
     }
@@ -44,13 +44,6 @@ class ThemeBackground extends StatelessWidget {
             ),
           ),
         ),
-        // Subtle readability veil for browser screens so filenames stay super crisp
-        if (isBrowser && preset != AppThemePreset.starryNight)
-          IgnorePointer(
-            child: Container(
-              color: Colors.white.withValues(alpha: 0.48),
-            ),
-          ),
         child,
       ],
     );
@@ -92,42 +85,54 @@ class _SeasonalScenicPainter extends CustomPainter {
   }
 
   void _paintWinter(Canvas canvas, Size size) {
-    final glow = Paint()..color = const Color(0xFF90CAF9).withValues(alpha: 0.22);
-    canvas.drawCircle(Offset(size.width * 0.15, size.height * 0.12), 110, glow);
-    canvas.drawCircle(Offset(size.width * 0.88, size.height * 0.78), 140, glow);
+    final glow = Paint()..color = const Color(0xFF1976D2).withValues(alpha: 0.22);
+    canvas.drawCircle(Offset(size.width * 0.14, size.height * 0.10), 110, glow);
+    canvas.drawCircle(Offset(size.width * 0.88, size.height * 0.74), 140, glow);
 
     final flakePaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.8)
-      ..strokeWidth = 1.6
+      ..color = Colors.white.withValues(alpha: 0.92)
+      ..strokeWidth = 2.2
       ..strokeCap = StrokeCap.round;
 
     final centers = [
-      Offset(size.width * 0.14, size.height * 0.18),
-      Offset(size.width * 0.78, size.height * 0.14),
-      Offset(size.width * 0.45, size.height * 0.32),
-      Offset(size.width * 0.85, size.height * 0.48),
-      Offset(size.width * 0.20, size.height * 0.65),
-      Offset(size.width * 0.65, size.height * 0.76),
-      Offset(size.width * 0.35, size.height * 0.88),
+      Offset(size.width * 0.14, size.height * 0.16),
+      Offset(size.width * 0.80, size.height * 0.12),
+      Offset(size.width * 0.45, size.height * 0.28),
+      Offset(size.width * 0.86, size.height * 0.46),
+      Offset(size.width * 0.18, size.height * 0.62),
+      Offset(size.width * 0.66, size.height * 0.74),
+      Offset(size.width * 0.34, size.height * 0.86),
     ];
-    final radii = [14.0, 18.0, 11.0, 16.0, 13.0, 20.0, 12.0];
+    final radii = [16.0, 22.0, 13.0, 19.0, 15.0, 23.0, 14.0];
 
     for (int i = 0; i < centers.length; i++) {
       _drawSnowflake(canvas, centers[i], radii[i], flakePaint);
     }
 
-    // Soft snow hills at bottom
-    final hillPaint = Paint()..color = Colors.white.withValues(alpha: 0.55);
-    final hill = Path()
+    // Crisp snowy hills at bottom
+    final hillBack = Paint()..color = const Color(0xFF64B5F6).withValues(alpha: 0.40);
+    final hb = Path()
       ..moveTo(0, size.height)
-      ..lineTo(0, size.height * 0.90)
+      ..lineTo(0, size.height * 0.86)
       ..quadraticBezierTo(
-          size.width * 0.3, size.height * 0.84, size.width * 0.6, size.height * 0.91)
+          size.width * 0.35, size.height * 0.79, size.width * 0.70, size.height * 0.88)
       ..quadraticBezierTo(
-          size.width * 0.85, size.height * 0.96, size.width, size.height * 0.88)
+          size.width * 0.88, size.height * 0.92, size.width, size.height * 0.84)
       ..lineTo(size.width, size.height)
       ..close();
-    canvas.drawPath(hill, hillPaint);
+    canvas.drawPath(hb, hillBack);
+
+    final hillFront = Paint()..color = Colors.white.withValues(alpha: 0.82);
+    final hf = Path()
+      ..moveTo(0, size.height)
+      ..lineTo(0, size.height * 0.91)
+      ..quadraticBezierTo(
+          size.width * 0.30, size.height * 0.85, size.width * 0.62, size.height * 0.92)
+      ..quadraticBezierTo(
+          size.width * 0.85, size.height * 0.96, size.width, size.height * 0.89)
+      ..lineTo(size.width, size.height)
+      ..close();
+    canvas.drawPath(hf, hillFront);
   }
 
   void _drawSnowflake(Canvas canvas, Offset c, double r, Paint paint) {
@@ -139,65 +144,65 @@ class _SeasonalScenicPainter extends CustomPainter {
   }
 
   void _paintSummer(Canvas canvas, Size size) {
-    // Glowing sun top-left
-    final sunCenter = Offset(size.width * 0.16, size.height * 0.12);
+    // Vivid glowing sun top-left
+    final sunCenter = Offset(size.width * 0.16, size.height * 0.11);
     canvas.drawCircle(
       sunCenter,
       95,
-      Paint()..color = const Color(0xFFFFD54F).withValues(alpha: 0.18),
+      Paint()..color = const Color(0xFFFFCA28).withValues(alpha: 0.30),
     );
     canvas.drawCircle(
       sunCenter,
       54,
-      Paint()..color = const Color(0xFFFFCA28).withValues(alpha: 0.28),
+      Paint()..color = const Color(0xFFFFB300).withValues(alpha: 0.50),
     );
     canvas.drawCircle(
       sunCenter,
-      28,
-      Paint()..color = const Color(0xFFFFB300).withValues(alpha: 0.45),
+      30,
+      Paint()..color = const Color(0xFFFF8F00).withValues(alpha: 0.78),
     );
 
-    // Gentle ocean waves at bottom
-    final wave1 = Paint()..color = const Color(0xFF4DD0E1).withValues(alpha: 0.20);
+    // Rich turquoise ocean waves at bottom
+    final wave1 = Paint()..color = const Color(0xFF00ACC1).withValues(alpha: 0.38);
     final p1 = Path()
       ..moveTo(0, size.height)
-      ..lineTo(0, size.height * 0.86)
+      ..lineTo(0, size.height * 0.84)
       ..quadraticBezierTo(
-          size.width * 0.25, size.height * 0.80, size.width * 0.52, size.height * 0.87)
+          size.width * 0.25, size.height * 0.78, size.width * 0.52, size.height * 0.86)
       ..quadraticBezierTo(
-          size.width * 0.78, size.height * 0.93, size.width, size.height * 0.84)
+          size.width * 0.78, size.height * 0.92, size.width, size.height * 0.83)
       ..lineTo(size.width, size.height)
       ..close();
     canvas.drawPath(p1, wave1);
 
-    final wave2 = Paint()..color = const Color(0xFF00ACC1).withValues(alpha: 0.16);
+    final wave2 = Paint()..color = const Color(0xFF00838F).withValues(alpha: 0.36);
     final p2 = Path()
       ..moveTo(0, size.height)
-      ..lineTo(0, size.height * 0.91)
+      ..lineTo(0, size.height * 0.90)
       ..quadraticBezierTo(
-          size.width * 0.35, size.height * 0.96, size.width * 0.68, size.height * 0.89)
+          size.width * 0.35, size.height * 0.95, size.width * 0.68, size.height * 0.88)
       ..quadraticBezierTo(
-          size.width * 0.88, size.height * 0.85, size.width, size.height * 0.92)
+          size.width * 0.88, size.height * 0.84, size.width, size.height * 0.91)
       ..lineTo(size.width, size.height)
       ..close();
     canvas.drawPath(p2, wave2);
   }
 
   void _paintAutumn(Canvas canvas, Size size) {
-    final glow = Paint()..color = const Color(0xFFFFAB40).withValues(alpha: 0.18);
-    canvas.drawCircle(Offset(size.width * 0.84, size.height * 0.14), 120, glow);
+    final glow = Paint()..color = const Color(0xFFFF6D00).withValues(alpha: 0.24);
+    canvas.drawCircle(Offset(size.width * 0.84, size.height * 0.12), 115, glow);
 
     final leaves = [
-      (Offset(size.width * 0.15, size.height * 0.20), 18.0, 0.4, const Color(0xFFE65100)),
-      (Offset(size.width * 0.80, size.height * 0.28), 22.0, -0.5, const Color(0xFFD84315)),
-      (Offset(size.width * 0.32, size.height * 0.52), 16.0, 0.8, const Color(0xFFFB8C00)),
-      (Offset(size.width * 0.76, size.height * 0.66), 20.0, -0.3, const Color(0xFFBF360C)),
-      (Offset(size.width * 0.22, size.height * 0.82), 24.0, 0.2, const Color(0xFFF57C00)),
-      (Offset(size.width * 0.62, size.height * 0.88), 18.0, -0.7, const Color(0xFFE64A19)),
+      (Offset(size.width * 0.14, size.height * 0.18), 22.0, 0.4, const Color(0xFFD84315)),
+      (Offset(size.width * 0.80, size.height * 0.26), 26.0, -0.5, const Color(0xFFBF360C)),
+      (Offset(size.width * 0.32, size.height * 0.50), 20.0, 0.8, const Color(0xFFE65100)),
+      (Offset(size.width * 0.78, size.height * 0.64), 24.0, -0.3, const Color(0xFFC62828)),
+      (Offset(size.width * 0.20, size.height * 0.80), 28.0, 0.2, const Color(0xFFEF6C00)),
+      (Offset(size.width * 0.64, size.height * 0.86), 22.0, -0.7, const Color(0xFFD84315)),
     ];
 
     for (final leaf in leaves) {
-      _drawLeaf(canvas, leaf.$1, leaf.$2, leaf.$3, leaf.$4.withValues(alpha: 0.24));
+      _drawLeaf(canvas, leaf.$1, leaf.$2, leaf.$3, leaf.$4.withValues(alpha: 0.42));
     }
   }
 
@@ -207,41 +212,41 @@ class _SeasonalScenicPainter extends CustomPainter {
     canvas.rotate(angle);
     final path = Path()
       ..moveTo(0, -size)
-      ..quadraticBezierTo(size * 0.85, -size * 0.2, 0, size)
-      ..quadraticBezierTo(-size * 0.85, -size * 0.2, 0, -size);
+      ..quadraticBezierTo(size * 0.9, -size * 0.2, 0, size)
+      ..quadraticBezierTo(-size * 0.9, -size * 0.2, 0, -size);
     canvas.drawPath(path, Paint()..color = color);
     canvas.drawLine(
       Offset(0, -size * 0.6),
       Offset(0, size * 1.15),
       Paint()
         ..color = color
-        ..strokeWidth = 1.4,
+        ..strokeWidth = 1.8,
     );
     canvas.restore();
   }
 
   void _paintSpring(Canvas canvas, Size size) {
-    final glow = Paint()..color = const Color(0xFFA5D6A7).withValues(alpha: 0.22);
-    canvas.drawCircle(Offset(size.width * 0.85, size.height * 0.16), 115, glow);
+    final glow = Paint()..color = const Color(0xFF43A047).withValues(alpha: 0.24);
+    canvas.drawCircle(Offset(size.width * 0.85, size.height * 0.14), 115, glow);
     canvas.drawCircle(Offset(size.width * 0.14, size.height * 0.82), 125,
-        Paint()..color = const Color(0xFFF8BBD0).withValues(alpha: 0.24));
+        Paint()..color = const Color(0xFFEC407A).withValues(alpha: 0.26));
 
     final blossoms = [
-      Offset(size.width * 0.18, size.height * 0.22),
-      Offset(size.width * 0.78, size.height * 0.18),
-      Offset(size.width * 0.50, size.height * 0.44),
-      Offset(size.width * 0.82, size.height * 0.64),
-      Offset(size.width * 0.22, size.height * 0.76),
-      Offset(size.width * 0.60, size.height * 0.86),
+      Offset(size.width * 0.16, size.height * 0.20),
+      Offset(size.width * 0.80, size.height * 0.16),
+      Offset(size.width * 0.48, size.height * 0.42),
+      Offset(size.width * 0.84, size.height * 0.62),
+      Offset(size.width * 0.20, size.height * 0.74),
+      Offset(size.width * 0.62, size.height * 0.86),
     ];
 
     for (final b in blossoms) {
-      _drawBlossom(canvas, b, 13);
+      _drawBlossom(canvas, b, 16);
     }
   }
 
   void _drawBlossom(Canvas canvas, Offset center, double r) {
-    final petalPaint = Paint()..color = const Color(0xFFF06292).withValues(alpha: 0.24);
+    final petalPaint = Paint()..color = const Color(0xFFE91E63).withValues(alpha: 0.42);
     for (int i = 0; i < 5; i++) {
       final angle = i * (2 * math.pi / 5);
       final p = Offset(
@@ -252,32 +257,30 @@ class _SeasonalScenicPainter extends CustomPainter {
     }
     canvas.drawCircle(
       center,
-      r * 0.28,
-      Paint()..color = const Color(0xFFFFD54F).withValues(alpha: 0.5),
+      r * 0.30,
+      Paint()..color = const Color(0xFFFFC107).withValues(alpha: 0.85),
     );
   }
 
   void _paintStarryNight(Canvas canvas, Size size) {
-    // Glowing crescent moon top-left
-    final moonPos = Offset(size.width * 0.18, size.height * 0.13);
+    final moonPos = Offset(size.width * 0.18, size.height * 0.12);
     canvas.drawCircle(
       moonPos,
-      58,
-      Paint()..color = const Color(0xFF4C9AFF).withValues(alpha: 0.10),
+      62,
+      Paint()..color = const Color(0xFF2979FF).withValues(alpha: 0.18),
     );
     canvas.drawCircle(
       moonPos,
+      24,
+      Paint()..color = const Color(0xFFFFEE58).withValues(alpha: 0.85),
+    );
+    canvas.drawCircle(
+      Offset(moonPos.dx + 9, moonPos.dy - 5),
       22,
-      Paint()..color = const Color(0xFFFFF59D).withValues(alpha: 0.35),
-    );
-    canvas.drawCircle(
-      Offset(moonPos.dx + 8, moonPos.dy - 5),
-      20,
-      Paint()..color = const Color(0xFF0A101E),
+      Paint()..color = const Color(0xFF070E1F),
     );
 
-    // Subtle twinkling stars
-    final starPaint = Paint()..color = Colors.white.withValues(alpha: 0.38);
+    final starPaint = Paint()..color = Colors.white.withValues(alpha: 0.75);
     final stars = [
       Offset(size.width * 0.35, size.height * 0.08),
       Offset(size.width * 0.62, size.height * 0.12),
@@ -292,7 +295,7 @@ class _SeasonalScenicPainter extends CustomPainter {
       Offset(size.width * 0.68, size.height * 0.92),
     ];
     for (int i = 0; i < stars.length; i++) {
-      canvas.drawCircle(stars[i], i % 3 == 0 ? 2.2 : 1.3, starPaint);
+      canvas.drawCircle(stars[i], i % 3 == 0 ? 2.6 : 1.5, starPaint);
     }
   }
 

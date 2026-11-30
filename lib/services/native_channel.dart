@@ -130,4 +130,46 @@ class NativeChannel {
       return null;
     }
   }
+
+  static Future<bool> audioPlay(String path) async {
+    try {
+      return await _channel.invokeMethod<bool>('audioPlay', {'path': path}) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> audioPause() async {
+    try {
+      await _channel.invokeMethod('audioPause');
+    } catch (_) {}
+  }
+
+  static Future<void> audioResume() async {
+    try {
+      await _channel.invokeMethod('audioResume');
+    } catch (_) {}
+  }
+
+  static Future<void> audioSeek(int positionMs) async {
+    try {
+      await _channel.invokeMethod('audioSeek', {'positionMs': positionMs});
+    } catch (_) {}
+  }
+
+  static Future<void> audioStop() async {
+    try {
+      await _channel.invokeMethod('audioStop');
+    } catch (_) {}
+  }
+
+  static Future<Map<String, dynamic>> audioState() async {
+    try {
+      final res = await _channel.invokeMapMethod<String, dynamic>('audioState');
+      return res ?? const {};
+    } catch (_) {
+      return const {};
+    }
+  }
 }

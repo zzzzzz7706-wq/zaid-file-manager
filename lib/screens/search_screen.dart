@@ -7,7 +7,9 @@ import '../state/file_manager_controller.dart';
 import '../widgets/file_icon_widget.dart';
 import 'archive_viewer_screen.dart';
 import 'image_viewer_screen.dart';
+import 'music_player_screen.dart';
 import 'text_editor_screen.dart';
+import 'video_player_screen.dart';
 
 class SearchScreen extends StatefulWidget {
   final FileManagerController controller;
@@ -157,6 +159,26 @@ class _SearchScreenState extends State<SearchScreen> {
                                   MaterialPageRoute(
                                     builder: (_) => ImageViewerScreen(
                                       imagePaths: [item.path],
+                                      initialIndex: 0,
+                                    ),
+                                  ),
+                                );
+                              } else if (item.isAudio) {
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => MusicPlayerScreen(
+                                      audioPaths: [item.path],
+                                      initialIndex: 0,
+                                    ),
+                                  ),
+                                );
+                              } else if (item.isVideo) {
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => VideoPlayerScreen(
+                                      videoPaths: [item.path],
                                       initialIndex: 0,
                                     ),
                                   ),

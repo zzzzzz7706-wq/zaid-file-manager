@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import '../models/file_item.dart';
 import '../services/native_channel.dart';
 import '../state/file_manager_controller.dart';
+import '../theme/app_theme.dart';
 import '../widgets/file_dialogs.dart';
 import '../widgets/file_icon_widget.dart';
 import '../widgets/theme_background.dart';
 import 'archive_viewer_screen.dart';
 import 'image_viewer_screen.dart';
+import 'music_player_screen.dart';
 import 'text_editor_screen.dart';
+import 'video_player_screen.dart';
 
 class FileBrowserScreen extends StatefulWidget {
   final FileManagerController controller;
@@ -44,10 +47,10 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     }
 
     c.recordHistory(item.path);
+    final dirItems = c.itemsForTab(widget.tab);
 
     if (item.isImage) {
-      final images = c
-          .itemsForTab(widget.tab)
+      final images = dirItems
           .where((e) => !e.isDirectory && e.isImage)
           .map((e) => e.path)
           .toList();
@@ -58,6 +61,40 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
           MaterialPageRoute(
             builder: (_) => ImageViewerScreen(
               imagePaths: images,
+              initialIndex: idx < 0 ? 0 : idx,
+            ),
+          ),
+        );
+      }
+    } else if (item.isAudio) {
+      final audios = dirItems
+          .where((e) => !e.isDirectory && e.isAudio)
+          .map((e) => e.path)
+          .toList();
+      final idx = audios.indexOf(item.path);
+      if (context.mounted) {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => MusicPlayerScreen(
+              audioPaths: audios,
+              initialIndex: idx < 0 ? 0 : idx,
+            ),
+          ),
+        );
+      }
+    } else if (item.isVideo) {
+      final videos = dirItems
+          .where((e) => !e.isDirectory && e.isVideo)
+          .map((e) => e.path)
+          .toList();
+      final idx = videos.indexOf(item.path);
+      if (context.mounted) {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => VideoPlayerScreen(
+              videoPaths: videos,
               initialIndex: idx < 0 ? 0 : idx,
             ),
           ),
@@ -369,31 +406,31 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     switch (c.viewMode) {
       case ViewMode.largeIcons:
         return _buildGrid(context, items,
-            crossAxisCount: 3, iconSize: 66, fontSize: 13);
+            crossAxisCount: 3, iconSize: 80, fontSize: 14);
       case ViewMode.mediumIcons:
         return _buildGrid(context, items,
-            crossAxisCount: 4, iconSize: 56, fontSize: 12);
+            crossAxisCount: 4, iconSize: 68, fontSize: 13);
       case ViewMode.smallIcons:
         return _buildGrid(context, items,
-            crossAxisCount: 5, iconSize: 44, fontSize: 11);
+            crossAxisCount: 5, iconSize: 52, fontSize: 11.5);
       case ViewMode.largeList:
         return _buildList(context, items,
-            iconSize: 52, showDetails: false, dense: false);
+            iconSize: 56, showDetails: false, dense: false);
       case ViewMode.mediumList:
         return _buildList(context, items,
-            iconSize: 42, showDetails: false, dense: true);
+            iconSize: 46, showDetails: false, dense: true);
       case ViewMode.smallList:
         return _buildList(context, items,
-            iconSize: 32, showDetails: false, dense: true);
+            iconSize: 36, showDetails: false, dense: true);
       case ViewMode.largeDetails:
         return _buildList(context, items,
-            iconSize: 50, showDetails: true, dense: false);
+            iconSize: 54, showDetails: true, dense: false);
       case ViewMode.mediumDetails:
         return _buildList(context, items,
-            iconSize: 40, showDetails: true, dense: true);
+            iconSize: 44, showDetails: true, dense: true);
       case ViewMode.smallDetails:
         return _buildList(context, items,
-            iconSize: 30, showDetails: true, dense: true);
+            iconSize: 34, showDetails: true, dense: true);
     }
   }
 
@@ -405,16 +442,17 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     required double fontSize,
   }) {
     final primary = Theme.of(context).colorScheme.primary;
+    final folderColor = AppTheme.metaOf(c.themePreset).folderColor;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final nameColor = isDark ? const Color(0xFFF3F5F9) : const Color(0xFF1A1D24);
+    final nameColor = isDark ? Colors.white : const Color(0xFF0A0A0A);
 
     return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(8, 10, 8, 28),
+      padding: const EdgeInsets.fromLTRB(6, 8, 6, 28),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 4,
-        childAspectRatio: crossAxisCount >= 5 ? 0.74 : 0.80,
+        mainAxisSpacing: 4,
+        crossAxisSpacing: 2,
+        childAspectRatio: crossAxisCount >= 5 ? 0.76 : 0.86,
       ),
       itemCount: items.length,
       itemBuilder: (context, idx) {
@@ -425,12 +463,12 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
             : [item.path];
 
         Widget tileContent = Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
           decoration: BoxDecoration(
-            color: selected ? primary.withValues(alpha: 0.13) : null,
+            color: selected ? primary.withValues(alpha: 0.18) : null,
             borderRadius: BorderRadius.circular(10),
             border: selected
-                ? Border.all(color: primary.withValues(alpha: 0.55))
+                ? Border.all(color: primary, width: 1.4)
                 : null,
           ),
           child: Column(
@@ -439,31 +477,35 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  FileIconWidget(item: item, size: iconSize),
+                  FileIconWidget(
+                    item: item,
+                    size: iconSize,
+                    folderColor: folderColor,
+                  ),
                   if (c.isSelectionMode)
                     Positioned(
                       bottom: -2,
                       left: -2,
                       child: Container(
-                        width: 20,
-                        height: 20,
+                        width: 21,
+                        height: 21,
                         decoration: BoxDecoration(
                           color: selected ? primary : Colors.white,
                           shape: BoxShape.circle,
                           border: Border.all(
-                            color: selected ? primary : Colors.grey.shade400,
-                            width: 1.5,
+                            color: selected ? primary : Colors.grey.shade500,
+                            width: 1.6,
                           ),
                         ),
                         child: selected
                             ? const Icon(Icons.check,
-                                size: 13, color: Colors.white)
+                                size: 14, color: Colors.white)
                             : null,
                       ),
                     ),
                 ],
               ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 3),
               Text(
                 item.name,
                 maxLines: 2,
@@ -471,9 +513,9 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: fontSize,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w700,
                   color: nameColor,
-                  height: 1.2,
+                  height: 1.15,
                 ),
               ),
             ],
@@ -568,8 +610,9 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     required bool dense,
   }) {
     final primary = Theme.of(context).colorScheme.primary;
+    final folderColor = AppTheme.metaOf(c.themePreset).folderColor;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final nameColor = isDark ? const Color(0xFFF3F5F9) : const Color(0xFF1A1D24);
+    final nameColor = isDark ? Colors.white : const Color(0xFF0A0A0A);
 
     return ListView.separated(
       padding: const EdgeInsets.only(bottom: 28),
@@ -581,15 +624,19 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
         return ListTile(
           dense: dense,
           selected: selected,
-          selectedTileColor: primary.withValues(alpha: 0.12),
-          leading: FileIconWidget(item: item, size: iconSize),
+          selectedTileColor: primary.withValues(alpha: 0.16),
+          leading: FileIconWidget(
+            item: item,
+            size: iconSize,
+            folderColor: folderColor,
+          ),
           title: Text(
             item.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: dense ? 14 : 15.5,
-              fontWeight: FontWeight.w500,
+              fontSize: dense ? 14.5 : 16,
+              fontWeight: FontWeight.w700,
               color: nameColor,
             ),
           ),

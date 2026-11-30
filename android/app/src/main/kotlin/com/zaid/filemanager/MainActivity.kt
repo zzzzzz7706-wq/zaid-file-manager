@@ -1,26 +1,37 @@
 package com.zaid.filemanager
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
 import android.webkit.MimeTypeMap
+import android.widget.FrameLayout
+import android.widget.VideoView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMessageCodec
+import io.flutter.plugin.platform.PlatformView
+import io.flutter.plugin.platform.PlatformViewFactory
 import java.io.File
 import java.io.FileOutputStream
 import java.net.Inet4Address
@@ -31,15 +42,22 @@ class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.zaid.filemanager/native"
     private val STORAGE_PERM_CODE = 1001
     private val thumbExecutor = Executors.newFixedThreadPool(3)
+    private var mediaPlayer: MediaPlayer? = null
+    private var currentAudioPath: String? = null
+    private var audioCompleted: Boolean = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        // Register native hardware-accelerated VideoView PlatformView
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "com.zaid.filemanager/video_view",
+            NativeVideoViewFactory(flutterEngine.dartExecutor.binaryMessenger)
+        )
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
-                "hasStoragePermission" -> {
-                    result.success(hasStoragePermission())
-                }
+                "hasStoragePermission" -> result.success(hasStoragePermission())
                 "requestStoragePermission" -> {
                     requestStoragePermission()
                     result.success(true)
@@ -106,9 +124,7 @@ class MainActivity : FlutterActivity() {
                         result.success(false)
                     }
                 }
-                "getLocalIpAddress" -> {
-                    result.success(getLocalIpAddress())
-                }
+                "getLocalIpAddress" -> result.success(getLocalIpAddress())
                 "getVideoThumbnail" -> {
                     val path = call.argument<String>("path")
                     if (path == null) {
@@ -131,9 +147,120 @@ class MainActivity : FlutterActivity() {
                         runOnUiThread { result.success(iconPath) }
                     }
                 }
+                // --- Built-in Audio Player (Android MediaPlayer) ---
+                "audioPlay" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    result.success(playAudio(path))
+                }
+                "audioPause" -> {
+                    try {
+                        mediaPlayer?.pause()
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
+                "audioResume" -> {
+                    try {
+                        audioCompleted = false
+                        mediaPlayer?.start()
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
+                "audioSeek" -> {
+                    val ms = call.argument<Int>("positionMs") ?: 0
+                    try {
+                        mediaPlayer?.seekTo(ms)
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
+                "audioStop" -> {
+                    stopAudio()
+                    result.success(true)
+                }
+                "audioState" -> {
+                    val mp = mediaPlayer
+                    if (mp == null) {
+                        result.success(
+                            mapOf(
+                                "isPlaying" to false,
+                                "positionMs" to 0,
+                                "durationMs" to 0,
+                                "completed" to audioCompleted,
+                                "path" to (currentAudioPath ?: "")
+                            )
+                        )
+                    } else {
+                        try {
+                            result.success(
+                                mapOf(
+                                    "isPlaying" to mp.isPlaying,
+                                    "positionMs" to mp.currentPosition,
+                                    "durationMs" to mp.duration,
+                                    "completed" to audioCompleted,
+                                    "path" to (currentAudioPath ?: "")
+                                )
+                            )
+                        } catch (_: Exception) {
+                            result.success(
+                                mapOf(
+                                    "isPlaying" to false,
+                                    "positionMs" to 0,
+                                    "durationMs" to 0,
+                                    "completed" to audioCompleted,
+                                    "path" to ""
+                                )
+                            )
+                        }
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun onDestroy() {
+        stopAudio()
+        super.onDestroy()
+    }
+
+    private fun playAudio(path: String): Boolean {
+        return try {
+            stopAudio()
+            audioCompleted = false
+            val mp = MediaPlayer()
+            mp.setDataSource(path)
+            mp.setOnCompletionListener {
+                audioCompleted = true
+            }
+            mp.prepare()
+            mp.start()
+            mediaPlayer = mp
+            currentAudioPath = path
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun stopAudio() {
+        try {
+            mediaPlayer?.stop()
+        } catch (_: Exception) {}
+        try {
+            mediaPlayer?.release()
+        } catch (_: Exception) {}
+        mediaPlayer = null
+        currentAudioPath = null
+        audioCompleted = false
     }
 
     private fun thumbsDir(): File {
@@ -156,9 +283,9 @@ class MainActivity : FlutterActivity() {
                 val frame = retriever.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     ?: retriever.frameAtTime
                 if (frame != null) {
-                    val scaled = Bitmap.createScaledBitmap(frame, 180, 180, true)
+                    val scaled = Bitmap.createScaledBitmap(frame, 200, 200, true)
                     FileOutputStream(outFile).use { fos ->
-                        scaled.compress(Bitmap.CompressFormat.JPEG, 78, fos)
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 82, fos)
                     }
                     if (scaled != frame) scaled.recycle()
                     frame.recycle()
@@ -187,9 +314,9 @@ class MainActivity : FlutterActivity() {
             appInfo.sourceDir = apkPath
             appInfo.publicSourceDir = apkPath
             val drawable = appInfo.loadIcon(pm) ?: return null
-            val bmp = drawableToBitmap(drawable, 128)
+            val bmp = drawableToBitmap(drawable, 144)
             FileOutputStream(outFile).use { fos ->
-                bmp.compress(Bitmap.CompressFormat.PNG, 90, fos)
+                bmp.compress(Bitmap.CompressFormat.PNG, 92, fos)
             }
             bmp.recycle()
             outFile.absolutePath
@@ -340,5 +467,102 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) {
             "127.0.0.1"
         }
+    }
+}
+
+class NativeVideoViewFactory(
+    private val messenger: BinaryMessenger
+) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+    override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+        val params = args as? Map<*, *>
+        val path = params?.get("path") as? String ?: ""
+        return NativeVideoPlatformView(context, messenger, viewId, path)
+    }
+}
+
+class NativeVideoPlatformView(
+    context: Context,
+    messenger: BinaryMessenger,
+    viewId: Int,
+    initialPath: String
+) : PlatformView {
+    private val container = FrameLayout(context).apply {
+        setBackgroundColor(Color.BLACK)
+    }
+    private val videoView = VideoView(context)
+    private val channel = MethodChannel(messenger, "com.zaid.filemanager/video_view_$viewId")
+    private var prepared = false
+    private var completed = false
+
+    init {
+        val lp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            Gravity.CENTER
+        )
+        container.addView(videoView, lp)
+
+        videoView.setOnPreparedListener {
+            prepared = true
+            completed = false
+            videoView.start()
+        }
+        videoView.setOnCompletionListener {
+            completed = true
+        }
+        videoView.setOnErrorListener { _, _, _ ->
+            true
+        }
+
+        if (initialPath.isNotEmpty()) {
+            videoView.setVideoPath(initialPath)
+        }
+
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "setPath" -> {
+                    val p = call.argument<String>("path") ?: ""
+                    prepared = false
+                    completed = false
+                    videoView.stopPlayback()
+                    videoView.setVideoPath(p)
+                    result.success(true)
+                }
+                "play" -> {
+                    completed = false
+                    videoView.start()
+                    result.success(true)
+                }
+                "pause" -> {
+                    videoView.pause()
+                    result.success(true)
+                }
+                "seekTo" -> {
+                    val ms = call.argument<Int>("positionMs") ?: 0
+                    videoView.seekTo(ms)
+                    result.success(true)
+                }
+                "getState" -> {
+                    result.success(
+                        mapOf(
+                            "isPlaying" to videoView.isPlaying,
+                            "positionMs" to (if (prepared) videoView.currentPosition else 0),
+                            "durationMs" to (if (prepared) videoView.duration else 0),
+                            "completed" to completed
+                        )
+                    )
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    override fun getView(): View = container
+
+    override fun dispose() {
+        channel.setMethodCallHandler(null)
+        try {
+            videoView.stopPlayback()
+        } catch (_: Exception) {}
     }
 }
