@@ -41,24 +41,29 @@ class SettingsScreen extends StatelessWidget {
                         child: Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: meta.previewBg,
+                            gradient: LinearGradient(
+                              colors: meta.bgGradient,
+                              begin: Alignment.topRight,
+                              end: Alignment.bottomLeft,
+                            ),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
                               color: selected
                                   ? meta.primary
-                                  : Colors.grey.withValues(alpha: 0.3),
-                              width: selected ? 2.2 : 1,
+                                  : Colors.grey.withValues(alpha: 0.35),
+                              width: selected ? 2.4 : 1,
                             ),
                           ),
                           child: Row(
                             children: [
                               CircleAvatar(
-                                radius: 15,
+                                radius: 16,
                                 backgroundColor: meta.primary,
-                                child: selected
-                                    ? const Icon(Icons.check,
-                                        color: Colors.white, size: 17)
-                                    : null,
+                                child: Icon(
+                                  selected ? Icons.check : meta.icon,
+                                  color: Colors.white,
+                                  size: 17,
+                                ),
                               ),
                               const SizedBox(width: 8),
                               Expanded(
@@ -79,11 +84,13 @@ class SettingsScreen extends StatelessWidget {
                                       ),
                                     ),
                                     Text(
-                                      meta.isDark ? 'داكن' : 'فاتح',
+                                      meta.subtitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 10.5,
+                                        fontSize: 9.5,
                                         color: meta.isDark
-                                            ? Colors.white60
+                                            ? Colors.white70
                                             : Colors.black54,
                                       ),
                                     ),

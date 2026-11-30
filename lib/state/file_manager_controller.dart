@@ -26,7 +26,7 @@ class FileManagerController extends ChangeNotifier {
   bool useRecycleBin = true;
   AppThemePreset themePreset = AppThemePreset.esClassic;
 
-  // Multi-tab browsing (Home + Local open by default so user can swipe immediately!)
+  // 3 ready-to-swipe tabs: Home + Local 1 + Local 2 (extra independent file tab!)
   final List<TabItem> tabs = [
     TabItem(
       id: 'home',
@@ -35,22 +35,31 @@ class FileManagerController extends ChangeNotifier {
       title: 'الصفحة الرئيسية',
     ),
     TabItem(
-      id: 'local_default',
+      id: 'local_1',
       kind: TabKind.local,
       path: '/storage/emulated/0',
-      title: 'محلي',
+      title: 'محلي 1',
+    ),
+    TabItem(
+      id: 'local_2',
+      kind: TabKind.local,
+      path: '/storage/emulated/0',
+      title: 'محلي 2',
     ),
   ];
   int activeTabIndex = 0;
 
-  // Per-tab directory cache so swiping between tabs is instant & flicker-free!
+  // Event counter for programmatic tab changes (so manual swipes never bounce!)
+  int programmaticTabNonce = 0;
+
+  // Per-tab directory cache so swiping between tabs is instant & flicker-free
   final Map<String, List<FileItem>> _tabItemsCache = {};
   final Set<String> _loadingTabIds = {};
 
   // Recent files preview for Home Dashboard
   List<FileItem> recentPreviewFiles = [];
 
-  // Selection & clipboard
+  // Selection & clipboard (clipboard persists across all tabs!)
   final Set<String> selectedPaths = {};
   List<String> clipboardPaths = [];
   ClipboardOperation? clipboardOp;
@@ -112,7 +121,6 @@ class FileManagerController extends ChangeNotifier {
     notifyListeners();
 
     if (hasPermission) {
-      // Preload default local tab + recent preview in background
       for (final tab in tabs) {
         if (tab.kind == TabKind.local) {
           loadDirectoryForTab(tab);
@@ -138,13 +146,21 @@ class FileManagerController extends ChangeNotifier {
     await NativeChannel.requestStoragePermission();
   }
 
+  String _titleForLocalTab(TabItem tab, String normalizedPath) {
+    if (normalizedPath == rootPath) {
+      final localTabs = tabs.where((t) => t.kind == TabKind.local).toList();
+      final idx = localTabs.indexOf(tab);
+      return idx >= 0 ? 'محلي ${idx + 1}' : 'محلي';
+    }
+    return p.basename(normalizedPath);
+  }
+
   // --- Tabs ---
   void openHomeTab() {
     clearSelection();
     final idx = tabs.indexWhere((t) => t.kind == TabKind.home);
     if (idx != -1) {
       activeTabIndex = idx;
-      notifyListeners();
     } else {
       tabs.insert(
         0,
@@ -156,53 +172,77 @@ class FileManagerController extends ChangeNotifier {
         ),
       );
       activeTabIndex = 0;
-      notifyListeners();
     }
+    programmaticTabNonce++;
+    notifyListeners();
   }
 
   Future<void> openLocalPath(String dirPath, {bool newTab = false}) async {
     clearSelection();
     final normalized = dirPath.isEmpty ? rootPath : dirPath;
+
+    // If currently on a local tab and not requesting a new tab, navigate INSIDE that exact tab!
     if (!newTab && activeTab.kind == TabKind.local) {
       activeTab.path = normalized;
-      activeTab.title = normalized == rootPath ? 'محلي' : p.basename(normalized);
+      activeTab.title = _titleForLocalTab(activeTab, normalized);
       notifyListeners();
       await loadDirectoryForTab(activeTab);
       return;
     }
 
+    // If on Home and not requesting newTab, jump to the first local tab
     if (!newTab) {
       final existingIdx = tabs.indexWhere((t) => t.kind == TabKind.local);
       if (existingIdx != -1) {
         activeTabIndex = existingIdx;
-        tabs[existingIdx].path = normalized;
-        tabs[existingIdx].title =
-            normalized == rootPath ? 'محلي' : p.basename(normalized);
+        final targetTab = tabs[existingIdx];
+        targetTab.path = normalized;
+        targetTab.title = _titleForLocalTab(targetTab, normalized);
+        programmaticTabNonce++;
         notifyListeners();
-        await loadDirectoryForTab(tabs[existingIdx]);
+        await loadDirectoryForTab(targetTab);
         return;
       }
     }
 
+    // Create a brand new independent local tab
+    final localCount = tabs.where((t) => t.kind == TabKind.local).length + 1;
     final tab = TabItem(
       id: 'tab_${DateTime.now().microsecondsSinceEpoch}',
       kind: TabKind.local,
       path: normalized,
-      title: normalized == rootPath ? 'محلي' : p.basename(normalized),
+      title: normalized == rootPath ? 'محلي $localCount' : p.basename(normalized),
     );
     tabs.add(tab);
     activeTabIndex = tabs.length - 1;
+    programmaticTabNonce++;
     notifyListeners();
     await loadDirectoryForTab(tab);
   }
 
-  Future<void> switchTab(int index, {bool notify = true}) async {
+  // Called when user taps a tab pill or window item
+  Future<void> switchTab(int index) async {
     if (index < 0 || index >= tabs.length) return;
     if (activeTabIndex == index) return;
     clearSelection();
     activeTabIndex = index;
-    if (notify) notifyListeners();
-    final tab = tabs[index];
+    programmaticTabNonce++;
+    notifyListeners();
+    await _ensureActiveTabLoaded();
+  }
+
+  // Called when user SWIPES the PageView horizontally (never triggers animateToPage back!)
+  Future<void> setActiveTabFromSwipe(int index) async {
+    if (index < 0 || index >= tabs.length) return;
+    if (activeTabIndex == index) return;
+    clearSelection();
+    activeTabIndex = index;
+    notifyListeners();
+    await _ensureActiveTabLoaded();
+  }
+
+  Future<void> _ensureActiveTabLoaded() async {
+    final tab = activeTab;
     if (tab.kind == TabKind.local) {
       if (!_tabItemsCache.containsKey(tab.id)) {
         await loadDirectoryForTab(tab);
@@ -224,11 +264,9 @@ class FileManagerController extends ChangeNotifier {
     if (activeTabIndex >= tabs.length) {
       activeTabIndex = tabs.length - 1;
     }
+    programmaticTabNonce++;
     notifyListeners();
-    if (activeTab.kind == TabKind.local &&
-        !_tabItemsCache.containsKey(activeTab.id)) {
-      await loadDirectoryForTab(activeTab);
-    }
+    await _ensureActiveTabLoaded();
   }
 
   Future<bool> handleBackPress() async {
@@ -265,6 +303,16 @@ class FileManagerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> refreshAllLocalTabs() async {
+    storageInfo = await NativeChannel.getStorageInfo();
+    for (final tab in tabs) {
+      if (tab.kind == TabKind.local) {
+        await loadDirectoryForTab(tab);
+      }
+    }
+    notifyListeners();
+  }
+
   Future<void> refreshCurrentDir() async {
     storageInfo = await NativeChannel.getStorageInfo();
     if (activeTab.kind == TabKind.local) {
@@ -288,11 +336,7 @@ class FileManagerController extends ChangeNotifier {
     _prefs?.setInt('sortField', field.index);
     _prefs?.setBool('sortAscending', ascending);
     notifyListeners();
-    for (final tab in tabs) {
-      if (tab.kind == TabKind.local) {
-        await loadDirectoryForTab(tab);
-      }
-    }
+    await refreshAllLocalTabs();
   }
 
   // --- Toggles & Theme ---
@@ -300,11 +344,7 @@ class FileManagerController extends ChangeNotifier {
     showHiddenFiles = value;
     _prefs?.setBool('showHiddenFiles', value);
     notifyListeners();
-    for (final tab in tabs) {
-      if (tab.kind == TabKind.local) {
-        await loadDirectoryForTab(tab);
-      }
-    }
+    await refreshAllLocalTabs();
   }
 
   void setIgnoreNomedia(bool value) {
@@ -395,8 +435,9 @@ class FileManagerController extends ChangeNotifier {
     final sources = List<String>.from(clipboardPaths);
     clearClipboard();
     await FileService.copyOrMove(sources, dest, isMove: isMove);
-    await refreshCurrentDir();
-    return isMove ? 'نقل الملفات إلى "$dest" بنجاح' : 'نسخ الملفات إلى "$dest" بنجاح';
+    // Refresh all open local tabs so both source and destination update immediately!
+    await refreshAllLocalTabs();
+    return isMove ? 'تم نقل الملفات إلى "$dest" بنجاح' : 'تم نسخ الملفات إلى "$dest" بنجاح';
   }
 
   Future<void> moveItemsToFolder(List<String> sources, String targetFolder) async {
@@ -404,7 +445,7 @@ class FileManagerController extends ChangeNotifier {
     if (valid.isEmpty) return;
     await FileService.copyOrMove(valid, targetFolder, isMove: true);
     clearSelection();
-    await refreshCurrentDir();
+    await refreshAllLocalTabs();
   }
 
   // --- Delete ---
@@ -418,7 +459,7 @@ class FileManagerController extends ChangeNotifier {
       }
     }
     clearSelection();
-    await refreshCurrentDir();
+    await refreshAllLocalTabs();
   }
 
   // --- Favorites & History ---

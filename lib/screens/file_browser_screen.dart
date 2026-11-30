@@ -4,6 +4,7 @@ import '../services/native_channel.dart';
 import '../state/file_manager_controller.dart';
 import '../widgets/file_dialogs.dart';
 import '../widgets/file_icon_widget.dart';
+import '../widgets/theme_background.dart';
 import 'archive_viewer_screen.dart';
 import 'image_viewer_screen.dart';
 import 'text_editor_screen.dart';
@@ -22,8 +23,12 @@ class FileBrowserScreen extends StatefulWidget {
   State<FileBrowserScreen> createState() => _FileBrowserScreenState();
 }
 
-class _FileBrowserScreenState extends State<FileBrowserScreen> {
+class _FileBrowserScreenState extends State<FileBrowserScreen>
+    with AutomaticKeepAliveClientMixin {
   bool _isDragging = false;
+
+  @override
+  bool get wantKeepAlive => true;
 
   FileManagerController get c => widget.controller;
 
@@ -112,14 +117,14 @@ class _FileBrowserScreenState extends State<FileBrowserScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final currentPath = widget.tab.path;
     final items = c.itemsForTab(widget.tab);
     final isLoading = c.isTabLoading(widget.tab);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // Pure crisp white background in light mode (just like ES File Explorer!)
-    return Container(
-      color: isDark ? Theme.of(context).scaffoldBackgroundColor : Colors.white,
+    return ThemeBackground(
+      preset: c.themePreset,
+      isBrowser: true,
       child: Stack(
         children: [
           Column(

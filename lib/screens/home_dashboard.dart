@@ -4,6 +4,7 @@ import '../models/file_item.dart';
 import '../services/native_channel.dart';
 import '../state/file_manager_controller.dart';
 import '../widgets/file_icon_widget.dart';
+import '../widgets/theme_background.dart';
 import 'archive_viewer_screen.dart';
 import 'image_viewer_screen.dart';
 import 'text_editor_screen.dart';
@@ -82,9 +83,12 @@ class HomeDashboard extends StatelessWidget {
             : Theme.of(context).colorScheme.primary;
     final recent = controller.recentPreviewFiles;
 
-    return RefreshIndicator(
-      onRefresh: () => controller.refreshPermissionAndStorage(),
-      child: ListView(
+    return ThemeBackground(
+      preset: controller.themePreset,
+      isBrowser: false,
+      child: RefreshIndicator(
+        onRefresh: () => controller.refreshPermissionAndStorage(),
+        child: ListView(
         padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
         children: [
           if (!controller.hasPermission)
@@ -437,6 +441,7 @@ class HomeDashboard extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 

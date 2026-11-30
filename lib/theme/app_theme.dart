@@ -2,84 +2,107 @@ import 'package:flutter/material.dart';
 
 enum AppThemePreset {
   esClassic,
-  midnightDark,
-  amoledBlack,
-  emeraldLight,
-  royalPurple,
-  goldLuxury,
+  winter,
+  summer,
+  autumn,
+  spring,
+  starryNight,
 }
 
 class ThemePresetMeta {
   final AppThemePreset preset;
   final String title;
   final String subtitle;
+  final IconData icon;
   final Color primary;
-  final Color previewBg;
+  final Color secondary;
+  final Color folderColor;
+  final List<Color> bgGradient;
   final bool isDark;
 
   const ThemePresetMeta({
     required this.preset,
     required this.title,
     required this.subtitle,
+    required this.icon,
     required this.primary,
-    required this.previewBg,
+    required this.secondary,
+    required this.folderColor,
+    required this.bgGradient,
     required this.isDark,
   });
 }
 
 class AppTheme {
-  static const String fontFamily = 'AlMohanad';
+  static const String fontFamily = 'ArabicUI';
   static const Color esBlue = Color(0xFF3385FF);
   static const Color esFolderBlue = Color(0xFF56A0FF);
-  static const Color esLightBg = Color(0xFFF2F4F8);
 
   static const List<ThemePresetMeta> presets = [
     ThemePresetMeta(
       preset: AppThemePreset.esClassic,
-      title: 'الأزرق الكلاسيكي',
-      subtitle: 'تصميم ES الأصلي الواضح والمشرق',
+      title: 'الكلاسيكي',
+      subtitle: 'تصميم ES الأزرق النظيف والواضح',
+      icon: Icons.folder_copy_rounded,
       primary: Color(0xFF3385FF),
-      previewBg: Color(0xFFF2F4F8),
+      secondary: Color(0xFF56A0FF),
+      folderColor: Color(0xFF56A0FF),
+      bgGradient: [Color(0xFFF2F5FA), Color(0xFFFFFFFF)],
       isDark: false,
     ),
     ThemePresetMeta(
-      preset: AppThemePreset.midnightDark,
-      title: 'الليلي الاحترافي',
-      subtitle: 'مريح للعين بتباين عالٍ وأنيق',
+      preset: AppThemePreset.winter,
+      title: 'ثيم الشتاء',
+      subtitle: 'أجواء ثلجية باردة وندف ثلج ناعمة',
+      icon: Icons.ac_unit_rounded,
+      primary: Color(0xFF1565C0),
+      secondary: Color(0xFF42A5F5),
+      folderColor: Color(0xFF29B6F6),
+      bgGradient: [Color(0xFFE3F2FD), Color(0xFFF1F8FF), Color(0xFFDBEFFE)],
+      isDark: false,
+    ),
+    ThemePresetMeta(
+      preset: AppThemePreset.summer,
+      title: 'ثيم الصيف',
+      subtitle: 'إشراقة الشمس وأمواج البحر الصافية',
+      icon: Icons.wb_sunny_rounded,
+      primary: Color(0xFF00838F),
+      secondary: Color(0xFFFFA000),
+      folderColor: Color(0xFF26A69A),
+      bgGradient: [Color(0xFFFFF8E1), Color(0xFFE0F7FA), Color(0xFFFFFDE7)],
+      isDark: false,
+    ),
+    ThemePresetMeta(
+      preset: AppThemePreset.autumn,
+      title: 'ثيم الخريف',
+      subtitle: 'أوراق الخريف الدافئة وألوان الغروب',
+      icon: Icons.eco_rounded,
+      primary: Color(0xFFC64718),
+      secondary: Color(0xFFFF8F00),
+      folderColor: Color(0xFFEF6C00),
+      bgGradient: [Color(0xFFFFF3E0), Color(0xFFFFE8CC), Color(0xFFFFF8F0)],
+      isDark: false,
+    ),
+    ThemePresetMeta(
+      preset: AppThemePreset.spring,
+      title: 'ثيم الربيع',
+      subtitle: 'أزهار الربيع والخضرة المشرقة',
+      icon: Icons.local_florist_rounded,
+      primary: Color(0xFF2E7D32),
+      secondary: Color(0xFFEC407A),
+      folderColor: Color(0xFF43A047),
+      bgGradient: [Color(0xFFE8F5E9), Color(0xFFFCE4EC), Color(0xFFF3FAF4)],
+      isDark: false,
+    ),
+    ThemePresetMeta(
+      preset: AppThemePreset.starryNight,
+      title: 'الليلي أموليد',
+      subtitle: 'سماء مرصعة بالنجوم ومريحة للعين',
+      icon: Icons.nights_stay_rounded,
       primary: Color(0xFF4C9AFF),
-      previewBg: Color(0xFF10151E),
-      isDark: true,
-    ),
-    ThemePresetMeta(
-      preset: AppThemePreset.amoledBlack,
-      title: 'أموليد الأسود',
-      subtitle: 'أسود نقي موفر للبطارية بلمسة سماوية',
-      primary: Color(0xFF00BCD4),
-      previewBg: Color(0xFF000000),
-      isDark: true,
-    ),
-    ThemePresetMeta(
-      preset: AppThemePreset.emeraldLight,
-      title: 'الزمردي المشرق',
-      subtitle: 'أخضر زمردي هادئ ونظيف',
-      primary: Color(0xFF00897B),
-      previewBg: Color(0xFFF1F7F6),
-      isDark: false,
-    ),
-    ThemePresetMeta(
-      preset: AppThemePreset.royalPurple,
-      title: 'البنفسجي الملكي',
-      subtitle: 'ثيم عصري بألوان بنفسجية جذابة',
-      primary: Color(0xFF6C47FF),
-      previewBg: Color(0xFFF4F2FA),
-      isDark: false,
-    ),
-    ThemePresetMeta(
-      preset: AppThemePreset.goldLuxury,
-      title: 'الذهبي الفاخر',
-      subtitle: 'داكن فاخر بلمسات ذهبية مميزة',
-      primary: Color(0xFFDAA520),
-      previewBg: Color(0xFF141210),
+      secondary: Color(0xFF00BCD4),
+      folderColor: Color(0xFF56A0FF),
+      bgGradient: [Color(0xFF070B14), Color(0xFF0F172A), Color(0xFF090E1A)],
       isDark: true,
     ),
   ];
@@ -92,24 +115,7 @@ class AppTheme {
   static ThemeData fromPreset(AppThemePreset preset) {
     final meta = metaOf(preset);
     if (meta.isDark) {
-      final isAmoled = preset == AppThemePreset.amoledBlack;
-      final isGold = preset == AppThemePreset.goldLuxury;
-      final bg = isAmoled
-          ? Colors.black
-          : isGold
-              ? const Color(0xFF12100E)
-              : const Color(0xFF10151E);
-      final card = isAmoled
-          ? const Color(0xFF111418)
-          : isGold
-              ? const Color(0xFF1D1915)
-              : const Color(0xFF1A212E);
-      final appBarBg = isAmoled
-          ? const Color(0xFF0C1016)
-          : isGold
-              ? const Color(0xFF231D15)
-              : const Color(0xFF182233);
-
+      const card = Color(0xFF151C2B);
       final scheme = ColorScheme.fromSeed(
         seedColor: meta.primary,
         primary: meta.primary,
@@ -121,26 +127,26 @@ class AppTheme {
         useMaterial3: true,
         fontFamily: fontFamily,
         colorScheme: scheme,
-        scaffoldBackgroundColor: bg,
-        appBarTheme: AppBarTheme(
-          backgroundColor: appBarBg,
+        scaffoldBackgroundColor: meta.bgGradient.first,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFF0E1525),
           foregroundColor: Colors.white,
           elevation: 0,
           centerTitle: false,
-          iconTheme: const IconThemeData(color: Colors.white),
-          titleTextStyle: const TextStyle(
+          iconTheme: IconThemeData(color: Colors.white),
+          titleTextStyle: TextStyle(
             fontFamily: fontFamily,
             color: Colors.white,
             fontSize: 17,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.bold,
           ),
         ),
         cardTheme: CardThemeData(
-          color: card,
+          color: card.withValues(alpha: 0.92),
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.06)),
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
           ),
           margin: EdgeInsets.zero,
         ),
@@ -168,7 +174,7 @@ class AppTheme {
       useMaterial3: true,
       fontFamily: fontFamily,
       colorScheme: scheme,
-      scaffoldBackgroundColor: meta.previewBg,
+      scaffoldBackgroundColor: meta.bgGradient.first,
       appBarTheme: AppBarTheme(
         backgroundColor: meta.primary,
         foregroundColor: Colors.white,
@@ -179,14 +185,15 @@ class AppTheme {
           fontFamily: fontFamily,
           color: Colors.white,
           fontSize: 17,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.bold,
         ),
       ),
       cardTheme: CardThemeData(
-        color: Colors.white,
+        color: Colors.white.withValues(alpha: 0.92),
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: meta.primary.withValues(alpha: 0.08)),
         ),
         margin: EdgeInsets.zero,
       ),

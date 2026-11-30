@@ -1,7 +1,7 @@
 name: zaid_file_manager
 description: "مدير ملفات متكامل وسريع وخفيف مستوحى من ES File Explorer بلغة Flutter."
 publish_to: 'none'
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -21,6 +21,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   fonts:
-    - family: AlMohanad
+    - family: ArabicUI
       fonts:
-        - asset: assets/fonts/AlMohanad.ttf
+        - asset: assets/fonts/ArabicUI-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/ArabicUI-Bold.ttf
+          weight: 700

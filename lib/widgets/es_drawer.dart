@@ -76,24 +76,29 @@ class _EsDrawerState extends State<EsDrawer> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 8),
                       decoration: BoxDecoration(
-                        color: meta.previewBg,
+                        gradient: LinearGradient(
+                          colors: meta.bgGradient,
+                          begin: Alignment.topRight,
+                          end: Alignment.bottomLeft,
+                        ),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: selected
                               ? meta.primary
-                              : Colors.grey.withValues(alpha: 0.3),
-                          width: selected ? 2.2 : 1,
+                              : Colors.grey.withValues(alpha: 0.35),
+                          width: selected ? 2.4 : 1,
                         ),
                       ),
                       child: Row(
                         children: [
                           CircleAvatar(
-                            radius: 14,
+                            radius: 15,
                             backgroundColor: meta.primary,
-                            child: selected
-                                ? const Icon(Icons.check,
-                                    color: Colors.white, size: 16)
-                                : null,
+                            child: Icon(
+                              selected ? Icons.check : meta.icon,
+                              color: Colors.white,
+                              size: 16,
+                            ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -144,7 +149,10 @@ class _EsDrawerState extends State<EsDrawer> {
                   padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                      colors: [primary, primary.withValues(alpha: 0.82)],
+                      colors: [
+                        currentThemeMeta.primary,
+                        currentThemeMeta.secondary,
+                      ],
                       begin: Alignment.topRight,
                       end: Alignment.bottomLeft,
                     ),
@@ -155,11 +163,11 @@ class _EsDrawerState extends State<EsDrawer> {
                         width: 46,
                         height: 46,
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
+                          color: Colors.white.withValues(alpha: 0.22),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Icon(
-                          Icons.folder_copy_rounded,
+                        child: Icon(
+                          currentThemeMeta.icon,
                           color: Colors.white,
                           size: 26,
                         ),

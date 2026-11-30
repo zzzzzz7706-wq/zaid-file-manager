@@ -27,32 +27,35 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late PageController _pageController;
-  int _lastSyncedIndex = 0;
+  int _lastProgrammaticNonce = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _lastSyncedIndex = widget.controller.activeTabIndex;
-    _pageController = PageController(initialPage: _lastSyncedIndex);
-    widget.controller.addListener(_syncPageWithController);
+    _lastProgrammaticNonce = widget.controller.programmaticTabNonce;
+    _pageController = PageController(initialPage: widget.controller.activeTabIndex);
+    widget.controller.addListener(_onControllerChanged);
   }
 
-  void _syncPageWithController() {
-    final target = widget.controller.activeTabIndex;
-    if (target != _lastSyncedIndex && _pageController.hasClients) {
-      _lastSyncedIndex = target;
-      _pageController.animateToPage(
-        target,
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
-      );
+  void _onControllerChanged() {
+    final c = widget.controller;
+    if (c.programmaticTabNonce != _lastProgrammaticNonce) {
+      _lastProgrammaticNonce = c.programmaticTabNonce;
+      if (_pageController.hasClients) {
+        final target = c.activeTabIndex.clamp(0, c.tabs.length - 1);
+        _pageController.animateToPage(
+          target,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        );
+      }
     }
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_syncPageWithController);
+    widget.controller.removeListener(_onControllerChanged);
     WidgetsBinding.instance.removeObserver(this);
     _pageController.dispose();
     super.dispose();
@@ -95,7 +98,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       MaterialPageRoute(
         builder: (_) => RecycleBinScreen(rootPath: widget.controller.rootPath),
       ),
-    ).then((_) => widget.controller.refreshCurrentDir());
+    ).then((_) => widget.controller.refreshAllLocalTabs());
   }
 
   void _openTextEditor() {
@@ -107,7 +110,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       MaterialPageRoute(
         builder: (_) => TextEditorScreen(defaultDirectory: defaultDir),
       ),
-    ).then((_) => widget.controller.refreshCurrentDir());
+    ).then((_) => widget.controller.refreshAllLocalTabs());
   }
 
   void _openWifiServer() {
@@ -215,7 +218,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('النوافذ المفتوحة',
+                  const Text('النوافذ والتبويبات المفتوحة',
                       style:
                           TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   FilledButton.icon(
@@ -224,7 +227,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                       c.openLocalPath(c.rootPath, newTab: true);
                     },
                     icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('نافذة جديدة'),
+                    label: const Text('تبويب جديد'),
                   ),
                 ],
               ),
@@ -292,6 +295,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           },
           child: Scaffold(
             key: _scaffoldKey,
+            drawerEdgeDragWidth: 18,
             drawer: EsDrawer(
               controller: c,
               onOpenCategory: _openCategory,
@@ -306,15 +310,18 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                 : _buildEsAppBar(c),
             body: PageView.builder(
               controller: _pageController,
+              physics: const BouncingScrollPhysics(
+                parent: PageScrollPhysics(),
+              ),
               itemCount: c.tabs.length,
               onPageChanged: (idx) {
-                _lastSyncedIndex = idx;
-                c.switchTab(idx);
+                c.setActiveTabFromSwipe(idx);
               },
               itemBuilder: (context, idx) {
                 final tab = c.tabs[idx];
                 if (tab.kind == TabKind.home) {
                   return HomeDashboard(
+                    key: ValueKey(tab.id),
                     controller: c,
                     onOpenCategory: _openCategory,
                     onOpenAnalyzer: _openAnalyzer,
@@ -325,7 +332,11 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                     onOpenHistory: _openHistorySheet,
                   );
                 }
-                return FileBrowserScreen(controller: c, tab: tab);
+                return FileBrowserScreen(
+                  key: ValueKey(tab.id),
+                  controller: c,
+                  tab: tab,
+                );
               },
             ),
           ),
@@ -334,7 +345,6 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
     );
   }
 
-  // Exact ES-style Selection AppBar (frames 00:07 & 00:18: 1/239 | تحديد الكل | تحديد النطاق | إلغاء)
   PreferredSizeWidget _buildSelectionAppBar(FileManagerController c) {
     final total = c.currentItems.length;
     final count = c.selectedPaths.length;
@@ -357,9 +367,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             }
           },
           icon: Icon(
-            allSelected
-                ? Icons.deselect_rounded
-                : Icons.check_box_outlined,
+            allSelected ? Icons.deselect_rounded : Icons.check_box_outlined,
             color: Colors.white,
             size: 18,
           ),
@@ -405,17 +413,45 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         height: 36,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
-          itemCount: c.tabs.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 6),
+          itemCount: c.tabs.length + 1,
+          separatorBuilder: (_, __) => const SizedBox(width: 5),
           itemBuilder: (context, idx) {
+            // Last item: "+" button to add a new independent local file tab
+            if (idx == c.tabs.length) {
+              return InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => c.openLocalPath(c.rootPath, newTab: true),
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.add_rounded,
+                      size: 19, color: Colors.white),
+                ),
+              );
+            }
+
             final tab = c.tabs[idx];
             final active = idx == c.activeTabIndex;
-            if (active) {
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+            return InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => c.switchTab(idx),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: EdgeInsets.symmetric(
+                  horizontal: active ? 10 : 8,
+                ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.22),
+                  color: active
+                      ? Colors.white.withValues(alpha: 0.26)
+                      : Colors.white.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(18),
+                  border: active
+                      ? Border.all(color: Colors.white.withValues(alpha: 0.45))
+                      : null,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -423,47 +459,34 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                     Icon(
                       tab.kind == TabKind.home
                           ? Icons.home_rounded
-                          : Icons.smartphone_rounded,
-                      size: 17,
-                      color: Colors.white,
+                          : Icons.folder_rounded,
+                      size: 16,
+                      color: active ? Colors.white : Colors.white70,
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 5),
                     ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 110),
+                      constraints: BoxConstraints(maxWidth: active ? 95 : 58),
                       child: Text(
                         tab.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
+                        style: TextStyle(
+                          color: active ? Colors.white : Colors.white70,
+                          fontSize: active ? 12.5 : 11.5,
+                          fontWeight:
+                              active ? FontWeight.bold : FontWeight.normal,
                         ),
                       ),
                     ),
-                    if (c.tabs.length > 1) ...[
+                    if (active && c.tabs.length > 1 && tab.kind != TabKind.home) ...[
                       const SizedBox(width: 4),
                       GestureDetector(
                         onTap: () => c.closeTab(idx),
                         child: const Icon(Icons.close_rounded,
-                            size: 16, color: Colors.white70),
+                            size: 15, color: Colors.white70),
                       ),
                     ],
                   ],
-                ),
-              );
-            }
-            return InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: () => c.switchTab(idx),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Icon(
-                  tab.kind == TabKind.home
-                      ? Icons.home_outlined
-                      : Icons.smartphone_outlined,
-                  size: 20,
-                  color: Colors.white70,
                 ),
               ),
             );
