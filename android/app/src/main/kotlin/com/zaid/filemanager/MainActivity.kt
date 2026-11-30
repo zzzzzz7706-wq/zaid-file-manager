@@ -4,6 +4,11 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -17,12 +22,15 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileOutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.zaid.filemanager/native"
     private val STORAGE_PERM_CODE = 1001
+    private val thumbExecutor = Executors.newFixedThreadPool(3)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -68,10 +76,10 @@ class MainActivity : FlutterActivity() {
                     result.success(shareFiles(paths))
                 }
                 "getInstalledApps" -> {
-                    Thread {
+                    thumbExecutor.execute {
                         val apps = getInstalledApps()
                         runOnUiThread { result.success(apps) }
-                    }.start()
+                    }
                 }
                 "openApp" -> {
                     val pkg = call.argument<String>("packageName")
@@ -101,9 +109,104 @@ class MainActivity : FlutterActivity() {
                 "getLocalIpAddress" -> {
                     result.success(getLocalIpAddress())
                 }
+                "getVideoThumbnail" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    thumbExecutor.execute {
+                        val thumbPath = getOrCreateVideoThumbnail(path)
+                        runOnUiThread { result.success(thumbPath) }
+                    }
+                }
+                "getApkIcon" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    thumbExecutor.execute {
+                        val iconPath = getOrCreateApkIcon(path)
+                        runOnUiThread { result.success(iconPath) }
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun thumbsDir(): File {
+        val dir = File(cacheDir, "thumbs")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    private fun getOrCreateVideoThumbnail(videoPath: String): String? {
+        return try {
+            val file = File(videoPath)
+            if (!file.exists()) return null
+            val key = "vid_${videoPath.hashCode()}_${file.lastModified()}.jpg"
+            val outFile = File(thumbsDir(), key)
+            if (outFile.exists() && outFile.length() > 0) return outFile.absolutePath
+
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(videoPath)
+                val frame = retriever.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.frameAtTime
+                if (frame != null) {
+                    val scaled = Bitmap.createScaledBitmap(frame, 180, 180, true)
+                    FileOutputStream(outFile).use { fos ->
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 78, fos)
+                    }
+                    if (scaled != frame) scaled.recycle()
+                    frame.recycle()
+                    return outFile.absolutePath
+                }
+            } finally {
+                retriever.release()
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun getOrCreateApkIcon(apkPath: String): String? {
+        return try {
+            val file = File(apkPath)
+            if (!file.exists()) return null
+            val key = "apk_${apkPath.hashCode()}_${file.lastModified()}.png"
+            val outFile = File(thumbsDir(), key)
+            if (outFile.exists() && outFile.length() > 0) return outFile.absolutePath
+
+            val pm = packageManager
+            val pkgInfo = pm.getPackageArchiveInfo(apkPath, 0) ?: return null
+            val appInfo = pkgInfo.applicationInfo ?: return null
+            appInfo.sourceDir = apkPath
+            appInfo.publicSourceDir = apkPath
+            val drawable = appInfo.loadIcon(pm) ?: return null
+            val bmp = drawableToBitmap(drawable, 128)
+            FileOutputStream(outFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 90, fos)
+            }
+            bmp.recycle()
+            outFile.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun drawableToBitmap(drawable: Drawable, size: Int): Bitmap {
+        if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            return Bitmap.createScaledBitmap(drawable.bitmap, size, size, true)
+        }
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        return bitmap
     }
 
     private fun hasStoragePermission(): Boolean {

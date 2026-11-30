@@ -8,26 +8,41 @@ import 'archive_viewer_screen.dart';
 import 'image_viewer_screen.dart';
 import 'text_editor_screen.dart';
 
-class FileBrowserScreen extends StatelessWidget {
+class FileBrowserScreen extends StatefulWidget {
   final FileManagerController controller;
+  final TabItem tab;
 
-  const FileBrowserScreen({super.key, required this.controller});
+  const FileBrowserScreen({
+    super.key,
+    required this.controller,
+    required this.tab,
+  });
+
+  @override
+  State<FileBrowserScreen> createState() => _FileBrowserScreenState();
+}
+
+class _FileBrowserScreenState extends State<FileBrowserScreen> {
+  bool _isDragging = false;
+
+  FileManagerController get c => widget.controller;
 
   Future<void> _onItemTap(BuildContext context, FileItem item) async {
-    if (controller.isSelectionMode) {
-      controller.toggleSelect(item.path);
+    if (c.isSelectionMode) {
+      c.toggleSelect(item.path);
       return;
     }
 
     if (item.isDirectory) {
-      await controller.openLocalPath(item.path);
+      await c.openLocalPath(item.path);
       return;
     }
 
-    controller.recordHistory(item.path);
+    c.recordHistory(item.path);
 
     if (item.isImage) {
-      final images = controller.currentItems
+      final images = c
+          .itemsForTab(widget.tab)
           .where((e) => !e.isDirectory && e.isImage)
           .map((e) => e.path)
           .toList();
@@ -52,7 +67,7 @@ class FileBrowserScreen extends StatelessWidget {
           ),
         );
         if (extracted == true) {
-          await controller.refreshCurrentDir();
+          await c.refreshCurrentDir();
         }
       }
     } else if (item.isTextEditable) {
@@ -62,11 +77,11 @@ class FileBrowserScreen extends StatelessWidget {
           MaterialPageRoute(
             builder: (_) => TextEditorScreen(
               filePath: item.path,
-              defaultDirectory: controller.activeTab.path,
+              defaultDirectory: widget.tab.path,
             ),
           ),
         );
-        await controller.refreshCurrentDir();
+        await c.refreshCurrentDir();
       }
     } else {
       final ok = await NativeChannel.openFile(item.path);
@@ -78,80 +93,192 @@ class FileBrowserScreen extends StatelessWidget {
     }
   }
 
+  void _showFloatingToast(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+        ),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: const Color(0xDD1E2229),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        margin: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final c = controller;
-    final currentPath = c.activeTab.path;
+    final currentPath = widget.tab.path;
+    final items = c.itemsForTab(widget.tab);
+    final isLoading = c.isTabLoading(widget.tab);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Column(
-      children: [
-        // Breadcrumb bar (exact ES File Explorer style)
-        _buildBreadcrumbBar(context, currentPath),
-
-        // Main file list/grid
-        Expanded(
-          child: !c.hasPermission
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.folder_off_rounded,
-                          size: 64, color: Colors.orange),
-                      const SizedBox(height: 12),
-                      const Text('يرجى منح إذن الوصول للملفات أولاً'),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: () => c.requestPermission(),
-                        child: const Text('منح الإذن'),
-                      ),
-                    ],
-                  ),
-                )
-              : c.isLoadingDir
-                  ? const Center(child: CircularProgressIndicator())
-                  : c.currentItems.isEmpty
-                      ? RefreshIndicator(
-                          onRefresh: () => c.refreshCurrentDir(),
-                          child: ListView(
-                            children: const [
-                              SizedBox(height: 140),
-                              Center(
-                                child: Column(
-                                  children: [
-                                    Icon(Icons.folder_open_rounded,
-                                        size: 64, color: Colors.grey),
-                                    SizedBox(height: 10),
-                                    Text('المجلد فارغ',
-                                        style: TextStyle(color: Colors.grey)),
+    // Pure crisp white background in light mode (just like ES File Explorer!)
+    return Container(
+      color: isDark ? Theme.of(context).scaffoldBackgroundColor : Colors.white,
+      child: Stack(
+        children: [
+          Column(
+            children: [
+              _buildBreadcrumbBar(context, currentPath),
+              Expanded(
+                child: !c.hasPermission
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.folder_off_rounded,
+                                size: 64, color: Colors.orange),
+                            const SizedBox(height: 12),
+                            const Text('يرجى منح إذن الوصول للملفات أولاً'),
+                            const SizedBox(height: 12),
+                            FilledButton(
+                              onPressed: () => c.requestPermission(),
+                              child: const Text('منح الإذن'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : isLoading && items.isEmpty
+                        ? const Center(child: CircularProgressIndicator())
+                        : items.isEmpty
+                            ? RefreshIndicator(
+                                onRefresh: () => c.loadDirectoryForTab(widget.tab),
+                                child: ListView(
+                                  children: const [
+                                    SizedBox(height: 140),
+                                    Center(
+                                      child: Column(
+                                        children: [
+                                          Icon(Icons.folder_open_rounded,
+                                              size: 64, color: Colors.grey),
+                                          SizedBox(height: 10),
+                                          Text('المجلد فارغ',
+                                              style:
+                                                  TextStyle(color: Colors.grey)),
+                                        ],
+                                      ),
+                                    ),
                                   ],
                                 ),
+                              )
+                            : RefreshIndicator(
+                                onRefresh: () => c.loadDirectoryForTab(widget.tab),
+                                child: _buildFilesView(context, items),
                               ),
-                            ],
-                          ),
-                        )
-                      : RefreshIndicator(
-                          onRefresh: () => c.refreshCurrentDir(),
-                          child: _buildFilesView(context),
-                        ),
-        ),
+              ),
+              if (c.hasClipboard && !c.isSelectionMode) _buildEsPasteBar(context),
+              if (c.isSelectionMode && !_isDragging)
+                _buildSelectionActionBar(context, items),
+            ],
+          ),
 
-        // Clipboard paste bar
-        if (c.hasClipboard && !c.isSelectionMode) _buildPasteBar(context),
+          // ES-style Floating Clipboard Indicator Bubble (frames 00:11-00:12)
+          if (c.hasClipboard && !c.isSelectionMode)
+            Positioned(
+              left: 12,
+              bottom: 74,
+              child: Material(
+                elevation: 4,
+                shape: const CircleBorder(),
+                color: Colors.grey.shade700.withValues(alpha: 0.85),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () {
+                    _showFloatingToast(
+                      context,
+                      'في الحافظة: ${c.clipboardPaths.length} عنصر (${c.clipboardOp == ClipboardOperation.cut ? "قص" : "نسخ"})',
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(11),
+                    child: Badge(
+                      label: Text('${c.clipboardPaths.length}'),
+                      child: const Icon(Icons.assignment_rounded,
+                          color: Colors.white, size: 22),
+                    ),
+                  ),
+                ),
+              ),
+            ),
 
-        // Multi-selection action bar
-        if (c.isSelectionMode) _buildSelectionActionBar(context),
-      ],
+          // ES-style Corner Drop Zones when dragging an item (frames 00:19-00:21)
+          if (_isDragging) ...[
+            // Bottom-left: Share Drop Zone
+            Positioned(
+              left: 0,
+              bottom: 0,
+              child: DragTarget<List<String>>(
+                onAcceptWithDetails: (details) async {
+                  setState(() => _isDragging = false);
+                  await NativeChannel.shareFiles(details.data);
+                  c.clearSelection();
+                },
+                builder: (context, candidate, _) {
+                  final active = candidate.isNotEmpty;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: active ? 92 : 76,
+                    height: active ? 92 : 76,
+                    decoration: BoxDecoration(
+                      color: active
+                          ? Theme.of(context).colorScheme.primary
+                          : Colors.black54,
+                      borderRadius: const BorderRadius.only(
+                        topRight: Radius.circular(64),
+                      ),
+                    ),
+                    alignment: const Alignment(-0.35, 0.35),
+                    child: const Icon(Icons.send_rounded,
+                        color: Colors.white, size: 26),
+                  );
+                },
+              ),
+            ),
+            // Bottom-right: Delete Drop Zone
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: DragTarget<List<String>>(
+                onAcceptWithDetails: (details) {
+                  setState(() => _isDragging = false);
+                  FileDialogs.showDeleteConfirmDialog(
+                      context, c, details.data);
+                },
+                builder: (context, candidate, _) {
+                  final active = candidate.isNotEmpty;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: active ? 92 : 76,
+                    height: active ? 92 : 76,
+                    decoration: BoxDecoration(
+                      color: active ? Colors.redAccent : Colors.black54,
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(64),
+                      ),
+                    ),
+                    alignment: const Alignment(0.35, 0.35),
+                    child: const Icon(Icons.delete_rounded,
+                        color: Colors.white, size: 26),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
   Widget _buildBreadcrumbBar(BuildContext context, String currentPath) {
-    final storage = controller.storageInfo;
+    final storage = c.storageInfo;
     final pctInt = storage.usedPercentInt;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final segments = currentPath
-        .split('/')
-        .where((s) => s.isNotEmpty)
-        .toList();
+    final segments = currentPath.split('/').where((s) => s.isNotEmpty).toList();
 
     return Container(
       height: 40,
@@ -166,7 +293,6 @@ class FileBrowserScreen extends StatelessWidget {
       ),
       child: Row(
         children: [
-          // Clickable path breadcrumbs (LTR path layout like ES)
           Expanded(
             child: Directionality(
               textDirection: TextDirection.ltr,
@@ -185,10 +311,10 @@ class FileBrowserScreen extends StatelessWidget {
                   final isLast = idx == segments.length - 1;
                   return InkWell(
                     onTap: () {
-                      if (segPath.length >= controller.rootPath.length) {
-                        controller.openLocalPath(segPath);
+                      if (segPath.length >= c.rootPath.length) {
+                        c.openLocalPath(segPath);
                       } else {
-                        controller.openLocalPath(controller.rootPath);
+                        c.openLocalPath(c.rootPath);
                       }
                     },
                     child: Center(
@@ -199,7 +325,7 @@ class FileBrowserScreen extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight:
-                                isLast ? FontWeight.w600 : FontWeight.normal,
+                                isLast ? FontWeight.bold : FontWeight.normal,
                             color: isLast
                                 ? Theme.of(context).colorScheme.primary
                                 : Colors.grey,
@@ -213,7 +339,6 @@ class FileBrowserScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          // Storage usage badge (like 93% in the video!)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
@@ -235,114 +360,219 @@ class FileBrowserScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildFilesView(BuildContext context) {
-    final mode = controller.viewMode;
-    switch (mode) {
+  Widget _buildFilesView(BuildContext context, List<FileItem> items) {
+    switch (c.viewMode) {
       case ViewMode.largeIcons:
-        return _buildGrid(context, crossAxisCount: 3, iconSize: 64, fontSize: 12.5);
+        return _buildGrid(context, items,
+            crossAxisCount: 3, iconSize: 66, fontSize: 13);
       case ViewMode.mediumIcons:
-        return _buildGrid(context, crossAxisCount: 4, iconSize: 54, fontSize: 11.5);
+        return _buildGrid(context, items,
+            crossAxisCount: 4, iconSize: 56, fontSize: 12);
       case ViewMode.smallIcons:
-        return _buildGrid(context, crossAxisCount: 5, iconSize: 42, fontSize: 10.5);
+        return _buildGrid(context, items,
+            crossAxisCount: 5, iconSize: 44, fontSize: 11);
       case ViewMode.largeList:
-        return _buildList(context, iconSize: 50, showDetails: false, dense: false);
+        return _buildList(context, items,
+            iconSize: 52, showDetails: false, dense: false);
       case ViewMode.mediumList:
-        return _buildList(context, iconSize: 40, showDetails: false, dense: true);
+        return _buildList(context, items,
+            iconSize: 42, showDetails: false, dense: true);
       case ViewMode.smallList:
-        return _buildList(context, iconSize: 30, showDetails: false, dense: true);
+        return _buildList(context, items,
+            iconSize: 32, showDetails: false, dense: true);
       case ViewMode.largeDetails:
-        return _buildList(context, iconSize: 48, showDetails: true, dense: false);
+        return _buildList(context, items,
+            iconSize: 50, showDetails: true, dense: false);
       case ViewMode.mediumDetails:
-        return _buildList(context, iconSize: 38, showDetails: true, dense: true);
+        return _buildList(context, items,
+            iconSize: 40, showDetails: true, dense: true);
       case ViewMode.smallDetails:
-        return _buildList(context, iconSize: 28, showDetails: true, dense: true);
+        return _buildList(context, items,
+            iconSize: 30, showDetails: true, dense: true);
     }
   }
 
   Widget _buildGrid(
-    BuildContext context, {
+    BuildContext context,
+    List<FileItem> items, {
     required int crossAxisCount,
     required double iconSize,
     required double fontSize,
   }) {
-    final items = controller.currentItems;
     final primary = Theme.of(context).colorScheme.primary;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final nameColor = isDark ? const Color(0xFFF3F5F9) : const Color(0xFF1A1D24);
+
     return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(8, 10, 8, 24),
+      padding: const EdgeInsets.fromLTRB(8, 10, 8, 28),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
         mainAxisSpacing: 8,
         crossAxisSpacing: 4,
-        childAspectRatio: crossAxisCount >= 5 ? 0.78 : 0.84,
+        childAspectRatio: crossAxisCount >= 5 ? 0.74 : 0.80,
       ),
       itemCount: items.length,
       itemBuilder: (context, idx) {
         final item = items[idx];
-        final selected = controller.selectedPaths.contains(item.path);
-        return InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => _onItemTap(context, item),
-          onLongPress: () => controller.toggleSelect(item.path),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            decoration: BoxDecoration(
-              color: selected ? primary.withValues(alpha: 0.14) : null,
-              borderRadius: BorderRadius.circular(10),
-              border: selected
-                  ? Border.all(color: primary.withValues(alpha: 0.6))
-                  : null,
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    FileIconWidget(item: item, size: iconSize),
-                    if (selected)
-                      Positioned(
-                        top: -2,
-                        right: -2,
-                        child: CircleAvatar(
-                          radius: 10,
-                          backgroundColor: primary,
-                          child: const Icon(Icons.check,
-                              size: 13, color: Colors.white),
+        final selected = c.selectedPaths.contains(item.path);
+        final dragPayload = c.isSelectionMode && selected
+            ? c.selectedPaths.toList()
+            : [item.path];
+
+        Widget tileContent = Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+          decoration: BoxDecoration(
+            color: selected ? primary.withValues(alpha: 0.13) : null,
+            borderRadius: BorderRadius.circular(10),
+            border: selected
+                ? Border.all(color: primary.withValues(alpha: 0.55))
+                : null,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  FileIconWidget(item: item, size: iconSize),
+                  if (c.isSelectionMode)
+                    Positioned(
+                      bottom: -2,
+                      left: -2,
+                      child: Container(
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          color: selected ? primary : Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: selected ? primary : Colors.grey.shade400,
+                            width: 1.5,
+                          ),
                         ),
+                        child: selected
+                            ? const Icon(Icons.check,
+                                size: 13, color: Colors.white)
+                            : null,
                       ),
-                  ],
+                    ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              Text(
+                item.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w500,
+                  color: nameColor,
+                  height: 1.2,
                 ),
-                const SizedBox(height: 5),
-                Text(
-                  item.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: fontSize, height: 1.18),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
+
+        Widget interactive = GestureDetector(
+          onTap: () => _onItemTap(context, item),
+          child: c.isSelectionMode
+              ? Draggable<List<String>>(
+                  data: dragPayload,
+                  onDragStarted: () => setState(() => _isDragging = true),
+                  onDragEnd: (_) => setState(() => _isDragging = false),
+                  onDraggableCanceled: (_, __) =>
+                      setState(() => _isDragging = false),
+                  feedback: Material(
+                    color: Colors.transparent,
+                    child: Opacity(
+                      opacity: 0.85,
+                      child: SizedBox(
+                        width: 82,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            FileIconWidget(item: item, size: iconSize),
+                            Text(
+                              dragPayload.length > 1
+                                  ? '${dragPayload.length} عناصر'
+                                  : item.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: nameColor),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  childWhenDragging: Opacity(opacity: 0.35, child: tileContent),
+                  child: tileContent,
+                )
+              : InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => _onItemTap(context, item),
+                  onLongPress: () => c.toggleSelect(item.path),
+                  child: tileContent,
+                ),
+        );
+
+        // Allow dropping items onto folders to move them right inside!
+        if (item.isDirectory) {
+          return DragTarget<List<String>>(
+            onWillAcceptWithDetails: (details) =>
+                !details.data.contains(item.path),
+            onAcceptWithDetails: (details) async {
+              setState(() => _isDragging = false);
+              await c.moveItemsToFolder(details.data, item.path);
+              if (context.mounted) {
+                _showFloatingToast(context, 'تم النقل إلى "${item.name}" بنجاح');
+              }
+            },
+            builder: (context, candidate, _) {
+              final hovering = candidate.isNotEmpty;
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                decoration: hovering
+                    ? BoxDecoration(
+                        color: primary.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: primary, width: 1.8),
+                      )
+                    : null,
+                child: interactive,
+              );
+            },
+          );
+        }
+
+        return interactive;
       },
     );
   }
 
   Widget _buildList(
-    BuildContext context, {
+    BuildContext context,
+    List<FileItem> items, {
     required double iconSize,
     required bool showDetails,
     required bool dense,
   }) {
-    final items = controller.currentItems;
     final primary = Theme.of(context).colorScheme.primary;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final nameColor = isDark ? const Color(0xFFF3F5F9) : const Color(0xFF1A1D24);
+
     return ListView.separated(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.only(bottom: 28),
       itemCount: items.length,
       separatorBuilder: (_, __) => const Divider(height: 1),
       itemBuilder: (context, idx) {
         final item = items[idx];
-        final selected = controller.selectedPaths.contains(item.path);
+        final selected = c.selectedPaths.contains(item.path);
         return ListTile(
           dense: dense,
           selected: selected,
@@ -352,7 +582,11 @@ class FileBrowserScreen extends StatelessWidget {
             item.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: dense ? 13.5 : 15),
+            style: TextStyle(
+              fontSize: dense ? 14 : 15.5,
+              fontWeight: FontWeight.w500,
+              color: nameColor,
+            ),
           ),
           subtitle: showDetails
               ? Text(
@@ -362,58 +596,50 @@ class FileBrowserScreen extends StatelessWidget {
                   style: const TextStyle(fontSize: 11.5),
                 )
               : null,
-          trailing: controller.isSelectionMode
+          trailing: c.isSelectionMode
               ? Checkbox(
                   value: selected,
-                  onChanged: (_) => controller.toggleSelect(item.path),
+                  onChanged: (_) => c.toggleSelect(item.path),
                 )
               : null,
           onTap: () => _onItemTap(context, item),
-          onLongPress: () => controller.toggleSelect(item.path),
+          onLongPress: () => c.toggleSelect(item.path),
         );
       },
     );
   }
 
-  Widget _buildPasteBar(BuildContext context) {
-    final isMove = controller.clipboardOp == ClipboardOperation.cut;
+  // Exact ES-style 3-button Paste Bar (لصق | + جديد | إلغاء) from frames 00:08-00:12
+  Widget _buildEsPasteBar(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Material(
-      elevation: 6,
-      color: Theme.of(context).colorScheme.primaryContainer,
+      elevation: 8,
+      color: isDark ? const Color(0xFF1A212E) : Colors.white,
       child: SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(
+                  color: isDark ? Colors.white12 : Colors.grey.shade200),
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 6),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              Icon(
-                isMove ? Icons.content_cut_rounded : Icons.content_copy_rounded,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${isMove ? "نقل" : "نسخ"} ${controller.clipboardPaths.length} عنصر',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-              ),
-              TextButton(
-                onPressed: () => controller.clearClipboard(),
-                child: const Text('إلغاء'),
-              ),
-              const SizedBox(width: 6),
-              FilledButton.icon(
-                onPressed: () async {
-                  await controller.pasteHere();
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('تم اللصق بنجاح')),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.paste_rounded, size: 18),
-                label: const Text('لصق هنا'),
-              ),
+              _actionBtn(Icons.content_paste_rounded, 'لصق', () async {
+                final msg = await c.pasteHere();
+                if (msg != null && context.mounted) {
+                  _showFloatingToast(context, msg);
+                }
+              }, color: Theme.of(context).colorScheme.primary),
+              _actionBtn(Icons.add_rounded, 'جديد', () {
+                FileDialogs.showNewItemDialog(context, c);
+              }),
+              _actionBtn(Icons.undo_rounded, 'إلغاء', () {
+                c.clearClipboard();
+              }),
             ],
           ),
         ),
@@ -421,98 +647,98 @@ class FileBrowserScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSelectionActionBar(BuildContext context) {
-    final selectedList = controller.selectedPaths.toList();
+  // Exact ES-style 5-button Selection Action Bar (نسخ | قص | مسح | إعادة تسمية | أكثر)
+  Widget _buildSelectionActionBar(BuildContext context, List<FileItem> items) {
+    final selectedList = c.selectedPaths.toList();
     final singleItem = selectedList.length == 1
-        ? controller.currentItems
-            .where((e) => e.path == selectedList.first)
-            .firstOrNull
+        ? items.where((e) => e.path == selectedList.first).firstOrNull
         : null;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Material(
       elevation: 8,
-      color: Theme.of(context).colorScheme.surface,
+      color: isDark ? const Color(0xFF1A212E) : Colors.white,
       child: SafeArea(
         top: false,
-        child: Padding(
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(
+                  color: isDark ? Colors.white12 : Colors.grey.shade200),
+            ),
+          ),
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
               _actionBtn(Icons.content_copy_rounded, 'نسخ', () {
-                controller.copySelected();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تم النسخ — انتقل للمجلد واضغط لصق')),
-                );
+                c.copySelected();
               }),
               _actionBtn(Icons.content_cut_rounded, 'قص', () {
-                controller.cutSelected();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تم القص — انتقل للمجلد واضغط لصق')),
-                );
+                c.cutSelected();
               }),
-              _actionBtn(Icons.delete_outline_rounded, 'حذف', () {
-                FileDialogs.showDeleteConfirmDialog(
-                    context, controller, selectedList);
+              _actionBtn(Icons.delete_outline_rounded, 'مسح', () {
+                FileDialogs.showDeleteConfirmDialog(context, c, selectedList);
               }, color: Colors.redAccent),
-              if (singleItem != null)
-                _actionBtn(Icons.drive_file_rename_outline_rounded, 'تسمية', () {
-                  FileDialogs.showRenameDialog(context, singleItem, () {
-                    controller.clearSelection();
-                    controller.refreshCurrentDir();
-                  });
-                }),
-              _actionBtn(Icons.folder_zip_outlined, 'ضغط', () {
-                FileDialogs.showCompressDialog(
-                    context, controller, selectedList);
-              }),
+              _actionBtn(
+                Icons.drive_file_rename_outline_rounded,
+                'إعادة تسمية',
+                singleItem == null
+                    ? null
+                    : () {
+                        FileDialogs.showRenameDialog(context, singleItem, () {
+                          c.clearSelection();
+                          c.refreshCurrentDir();
+                        });
+                      },
+              ),
               PopupMenuButton<String>(
                 icon: const Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.more_vert_rounded, size: 22),
                     SizedBox(height: 2),
-                    Text('المزيد', style: TextStyle(fontSize: 10.5)),
+                    Text('أكثر', style: TextStyle(fontSize: 10.5)),
                   ],
                 ),
                 onSelected: (val) async {
                   if (val == 'share') {
                     await NativeChannel.shareFiles(selectedList);
-                    controller.clearSelection();
+                    c.clearSelection();
+                  } else if (val == 'zip') {
+                    await FileDialogs.showCompressDialog(
+                        context, c, selectedList);
                   } else if (val == 'props' && singleItem != null) {
                     await FileDialogs.showPropertiesDialog(context, singleItem);
-                  } else if (val == 'fav' && singleItem != null && singleItem.isDirectory) {
-                    controller.toggleFavorite(singleItem.path);
-                    controller.clearSelection();
+                  } else if (val == 'fav' &&
+                      singleItem != null &&
+                      singleItem.isDirectory) {
+                    c.toggleFavorite(singleItem.path);
+                    c.clearSelection();
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            controller.isFavorite(singleItem.path)
-                                ? 'تمت الإضافة للمفضلة'
-                                : 'تمت الإزالة من المفضلة',
-                          ),
-                        ),
+                      _showFloatingToast(
+                        context,
+                        c.isFavorite(singleItem.path)
+                            ? 'تمت الإضافة للمفضلة'
+                            : 'تمت الإزالة من المفضلة',
                       );
                     }
-                  } else if (val == 'all') {
-                    controller.selectAll();
                   }
                 },
                 itemBuilder: (_) => [
                   const PopupMenuItem(value: 'share', child: Text('مشاركة')),
+                  const PopupMenuItem(value: 'zip', child: Text('ضغط إلى ZIP')),
                   if (singleItem != null)
                     const PopupMenuItem(value: 'props', child: Text('خصائص')),
                   if (singleItem != null && singleItem.isDirectory)
                     PopupMenuItem(
                       value: 'fav',
                       child: Text(
-                        controller.isFavorite(singleItem.path)
+                        c.isFavorite(singleItem.path)
                             ? 'إزالة من المفضلة'
                             : 'إضافة للمفضلة',
                       ),
                     ),
-                  const PopupMenuItem(value: 'all', child: Text('تحديد الكل')),
                 ],
               ),
             ],
@@ -525,9 +751,11 @@ class FileBrowserScreen extends StatelessWidget {
   Widget _actionBtn(
     IconData icon,
     String label,
-    VoidCallback onTap, {
+    VoidCallback? onTap, {
     Color? color,
   }) {
+    final disabled = onTap == null;
+    final effectiveColor = disabled ? Colors.grey.shade400 : color;
     return InkWell(
       borderRadius: BorderRadius.circular(8),
       onTap: onTap,
@@ -536,9 +764,10 @@ class FileBrowserScreen extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 22, color: color),
+            Icon(icon, size: 22, color: effectiveColor),
             const SizedBox(height: 2),
-            Text(label, style: TextStyle(fontSize: 10.5, color: color)),
+            Text(label,
+                style: TextStyle(fontSize: 10.5, color: effectiveColor)),
           ],
         ),
       ),

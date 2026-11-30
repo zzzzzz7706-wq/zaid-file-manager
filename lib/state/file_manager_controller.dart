@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/file_item.dart';
+import '../services/analyzer_service.dart';
 import '../services/file_service.dart';
 import '../services/native_channel.dart';
 import '../services/recycle_service.dart';
@@ -23,10 +24,9 @@ class FileManagerController extends ChangeNotifier {
   bool showHiddenFiles = false;
   bool ignoreNomedia = false;
   bool useRecycleBin = true;
-  ThemeMode themeMode = ThemeMode.light;
-  Color accentColor = AppTheme.esBlue;
+  AppThemePreset themePreset = AppThemePreset.esClassic;
 
-  // Multi-tab browsing
+  // Multi-tab browsing (Home + Local open by default so user can swipe immediately!)
   final List<TabItem> tabs = [
     TabItem(
       id: 'home',
@@ -34,12 +34,21 @@ class FileManagerController extends ChangeNotifier {
       path: '',
       title: 'الصفحة الرئيسية',
     ),
+    TabItem(
+      id: 'local_default',
+      kind: TabKind.local,
+      path: '/storage/emulated/0',
+      title: 'محلي',
+    ),
   ];
   int activeTabIndex = 0;
 
-  // Current directory browser state
-  List<FileItem> currentItems = [];
-  bool isLoadingDir = false;
+  // Per-tab directory cache so swiping between tabs is instant & flicker-free!
+  final Map<String, List<FileItem>> _tabItemsCache = {};
+  final Set<String> _loadingTabIds = {};
+
+  // Recent files preview for Home Dashboard
+  List<FileItem> recentPreviewFiles = [];
 
   // Selection & clipboard
   final Set<String> selectedPaths = {};
@@ -55,6 +64,11 @@ class FileManagerController extends ChangeNotifier {
   bool get hasClipboard => clipboardPaths.isNotEmpty && clipboardOp != null;
   String get rootPath => storageInfo.rootPath;
 
+  List<FileItem> itemsForTab(TabItem tab) => _tabItemsCache[tab.id] ?? [];
+  bool isTabLoading(TabItem tab) => _loadingTabIds.contains(tab.id);
+  List<FileItem> get currentItems => itemsForTab(activeTab);
+  bool get isLoadingDir => isTabLoading(activeTab);
+
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
     viewMode = ViewMode.values[
@@ -67,12 +81,9 @@ class FileManagerController extends ChangeNotifier {
     showHiddenFiles = _prefs!.getBool('showHiddenFiles') ?? false;
     ignoreNomedia = _prefs!.getBool('ignoreNomedia') ?? false;
     useRecycleBin = _prefs!.getBool('useRecycleBin') ?? true;
-    final themeIdx = _prefs!.getInt('themeMode') ?? 1;
-    themeMode = ThemeMode.values[themeIdx.clamp(0, ThemeMode.values.length - 1)];
-    final colorVal = _prefs!.getInt('accentColor');
-    if (colorVal != null) {
-      accentColor = Color(colorVal);
-    }
+    final presetIdx = _prefs!.getInt('themePreset') ?? 0;
+    themePreset = AppThemePreset
+        .values[presetIdx.clamp(0, AppThemePreset.values.length - 1)];
     favorites = _prefs!.getStringList('favorites') ?? [];
     history = _prefs!.getStringList('history') ?? [];
 
@@ -82,8 +93,15 @@ class FileManagerController extends ChangeNotifier {
   Future<void> refreshPermissionAndStorage() async {
     hasPermission = await NativeChannel.hasStoragePermission();
     storageInfo = await NativeChannel.getStorageInfo();
-    if (favorites.isEmpty && storageInfo.rootPath.isNotEmpty) {
-      final root = storageInfo.rootPath;
+    final root = storageInfo.rootPath;
+
+    for (final tab in tabs) {
+      if (tab.kind == TabKind.local && tab.path.isEmpty) {
+        tab.path = root;
+      }
+    }
+
+    if (favorites.isEmpty && root.isNotEmpty) {
       favorites = [
         p.join(root, 'Download'),
         p.join(root, 'DCIM'),
@@ -92,9 +110,28 @@ class FileManagerController extends ChangeNotifier {
       ];
     }
     notifyListeners();
-    if (activeTab.kind == TabKind.local) {
-      await loadDirectory(activeTab.path);
+
+    if (hasPermission) {
+      // Preload default local tab + recent preview in background
+      for (final tab in tabs) {
+        if (tab.kind == TabKind.local) {
+          loadDirectoryForTab(tab);
+        }
+      }
+      _loadRecentPreview();
     }
+  }
+
+  Future<void> _loadRecentPreview() async {
+    try {
+      final list = await AnalyzerService.scanCategory(
+        rootPath,
+        FileCategory.recent,
+        ignoreNomedia: ignoreNomedia,
+      );
+      recentPreviewFiles = list.take(5).toList();
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<void> requestPermission() async {
@@ -130,7 +167,7 @@ class FileManagerController extends ChangeNotifier {
       activeTab.path = normalized;
       activeTab.title = normalized == rootPath ? 'محلي' : p.basename(normalized);
       notifyListeners();
-      await loadDirectory(normalized);
+      await loadDirectoryForTab(activeTab);
       return;
     }
 
@@ -142,7 +179,7 @@ class FileManagerController extends ChangeNotifier {
         tabs[existingIdx].title =
             normalized == rootPath ? 'محلي' : p.basename(normalized);
         notifyListeners();
-        await loadDirectory(normalized);
+        await loadDirectoryForTab(tabs[existingIdx]);
         return;
       }
     }
@@ -156,16 +193,20 @@ class FileManagerController extends ChangeNotifier {
     tabs.add(tab);
     activeTabIndex = tabs.length - 1;
     notifyListeners();
-    await loadDirectory(normalized);
+    await loadDirectoryForTab(tab);
   }
 
-  Future<void> switchTab(int index) async {
+  Future<void> switchTab(int index, {bool notify = true}) async {
     if (index < 0 || index >= tabs.length) return;
+    if (activeTabIndex == index) return;
     clearSelection();
     activeTabIndex = index;
-    notifyListeners();
-    if (activeTab.kind == TabKind.local) {
-      await loadDirectory(activeTab.path);
+    if (notify) notifyListeners();
+    final tab = tabs[index];
+    if (tab.kind == TabKind.local) {
+      if (!_tabItemsCache.containsKey(tab.id)) {
+        await loadDirectoryForTab(tab);
+      }
     } else {
       storageInfo = await NativeChannel.getStorageInfo();
       notifyListeners();
@@ -178,13 +219,15 @@ class FileManagerController extends ChangeNotifier {
       return;
     }
     clearSelection();
-    tabs.removeAt(index);
+    final removed = tabs.removeAt(index);
+    _tabItemsCache.remove(removed.id);
     if (activeTabIndex >= tabs.length) {
       activeTabIndex = tabs.length - 1;
     }
     notifyListeners();
-    if (activeTab.kind == TabKind.local) {
-      await loadDirectory(activeTab.path);
+    if (activeTab.kind == TabKind.local &&
+        !_tabItemsCache.containsKey(activeTab.id)) {
+      await loadDirectoryForTab(activeTab);
     }
   }
 
@@ -207,25 +250,27 @@ class FileManagerController extends ChangeNotifier {
   }
 
   // --- Directory Loading ---
-  Future<void> loadDirectory(String dirPath) async {
-    isLoadingDir = true;
+  Future<void> loadDirectoryForTab(TabItem tab) async {
+    if (tab.kind != TabKind.local) return;
+    _loadingTabIds.add(tab.id);
     notifyListeners();
     final items = await FileService.listDirectory(
-      dirPath,
+      tab.path,
       showHidden: showHiddenFiles,
       sortField: sortField,
       ascending: sortAscending,
     );
-    currentItems = items;
-    isLoadingDir = false;
+    _tabItemsCache[tab.id] = items;
+    _loadingTabIds.remove(tab.id);
     notifyListeners();
   }
 
   Future<void> refreshCurrentDir() async {
     storageInfo = await NativeChannel.getStorageInfo();
     if (activeTab.kind == TabKind.local) {
-      await loadDirectory(activeTab.path);
+      await loadDirectoryForTab(activeTab);
     } else {
+      _loadRecentPreview();
       notifyListeners();
     }
   }
@@ -243,8 +288,10 @@ class FileManagerController extends ChangeNotifier {
     _prefs?.setInt('sortField', field.index);
     _prefs?.setBool('sortAscending', ascending);
     notifyListeners();
-    if (activeTab.kind == TabKind.local) {
-      await loadDirectory(activeTab.path);
+    for (final tab in tabs) {
+      if (tab.kind == TabKind.local) {
+        await loadDirectoryForTab(tab);
+      }
     }
   }
 
@@ -253,8 +300,10 @@ class FileManagerController extends ChangeNotifier {
     showHiddenFiles = value;
     _prefs?.setBool('showHiddenFiles', value);
     notifyListeners();
-    if (activeTab.kind == TabKind.local) {
-      await loadDirectory(activeTab.path);
+    for (final tab in tabs) {
+      if (tab.kind == TabKind.local) {
+        await loadDirectoryForTab(tab);
+      }
     }
   }
 
@@ -270,15 +319,9 @@ class FileManagerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setThemeMode(ThemeMode mode) {
-    themeMode = mode;
-    _prefs?.setInt('themeMode', mode.index);
-    notifyListeners();
-  }
-
-  void setAccentColor(Color color) {
-    accentColor = color;
-    _prefs?.setInt('accentColor', color.toARGB32());
+  void setThemePreset(AppThemePreset preset) {
+    themePreset = preset;
+    _prefs?.setInt('themePreset', preset.index);
     notifyListeners();
   }
 
@@ -299,13 +342,32 @@ class FileManagerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void selectRange() {
+    final items = currentItems;
+    if (items.isEmpty || selectedPaths.isEmpty) return;
+    int first = -1;
+    int last = -1;
+    for (int i = 0; i < items.length; i++) {
+      if (selectedPaths.contains(items[i].path)) {
+        if (first == -1) first = i;
+        last = i;
+      }
+    }
+    if (first != -1 && last > first) {
+      for (int i = first; i <= last; i++) {
+        selectedPaths.add(items[i].path);
+      }
+      notifyListeners();
+    }
+  }
+
   void clearSelection() {
     if (selectedPaths.isEmpty) return;
     selectedPaths.clear();
     notifyListeners();
   }
 
-  // --- Clipboard ---
+  // --- Clipboard & Drag-Move ---
   void copySelected() {
     if (selectedPaths.isEmpty) return;
     clipboardPaths = selectedPaths.toList();
@@ -326,13 +388,22 @@ class FileManagerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> pasteHere() async {
-    if (!hasClipboard || activeTab.kind != TabKind.local) return;
+  Future<String?> pasteHere() async {
+    if (!hasClipboard || activeTab.kind != TabKind.local) return null;
     final dest = activeTab.path;
     final isMove = clipboardOp == ClipboardOperation.cut;
     final sources = List<String>.from(clipboardPaths);
     clearClipboard();
     await FileService.copyOrMove(sources, dest, isMove: isMove);
+    await refreshCurrentDir();
+    return isMove ? 'نقل الملفات إلى "$dest" بنجاح' : 'نسخ الملفات إلى "$dest" بنجاح';
+  }
+
+  Future<void> moveItemsToFolder(List<String> sources, String targetFolder) async {
+    final valid = sources.where((s) => s != targetFolder).toList();
+    if (valid.isEmpty) return;
+    await FileService.copyOrMove(valid, targetFolder, isMove: true);
+    clearSelection();
     await refreshCurrentDir();
   }
 

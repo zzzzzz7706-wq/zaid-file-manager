@@ -17,70 +17,85 @@ class SettingsScreen extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.all(14),
             children: [
-              _sectionTitle('المظهر والألوان'),
+              _sectionTitle('الثيمات والمظهر'),
               Card(
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.brightness_6_rounded),
-                      title: const Text('وضع المظهر'),
-                      trailing: SegmentedButton<ThemeMode>(
-                        segments: const [
-                          ButtonSegment(
-                              value: ThemeMode.light, label: Text('فاتح')),
-                          ButtonSegment(
-                              value: ThemeMode.dark, label: Text('داكن')),
-                          ButtonSegment(
-                              value: ThemeMode.system, label: Text('تلقائي')),
-                        ],
-                        selected: {controller.themeMode},
-                        onSelectionChanged: (s) =>
-                            controller.setThemeMode(s.first),
-                      ),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      childAspectRatio: 2.05,
                     ),
-                    const Divider(),
-                    Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('اللون الرئيسي',
-                              style: TextStyle(fontWeight: FontWeight.w500)),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 12,
-                            children: AppTheme.accentChoices.map((color) {
-                              final selected = controller.accentColor.toARGB32() ==
-                                  color.toARGB32();
-                              return GestureDetector(
-                                onTap: () => controller.setAccentColor(color),
-                                child: Container(
-                                  width: 36,
-                                  height: 36,
-                                  decoration: BoxDecoration(
-                                    color: color,
-                                    shape: BoxShape.circle,
-                                    border: selected
-                                        ? Border.all(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onSurface,
-                                            width: 3,
-                                          )
-                                        : null,
-                                  ),
-                                  child: selected
-                                      ? const Icon(Icons.check,
-                                          color: Colors.white, size: 18)
-                                      : null,
-                                ),
-                              );
-                            }).toList(),
+                    itemCount: AppTheme.presets.length,
+                    itemBuilder: (_, idx) {
+                      final meta = AppTheme.presets[idx];
+                      final selected = controller.themePreset == meta.preset;
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => controller.setThemePreset(meta.preset),
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: meta.previewBg,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: selected
+                                  ? meta.primary
+                                  : Colors.grey.withValues(alpha: 0.3),
+                              width: selected ? 2.2 : 1,
+                            ),
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 15,
+                                backgroundColor: meta.primary,
+                                child: selected
+                                    ? const Icon(Icons.check,
+                                        color: Colors.white, size: 17)
+                                    : null,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      meta.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: meta.isDark
+                                            ? Colors.white
+                                            : Colors.black87,
+                                      ),
+                                    ),
+                                    Text(
+                                      meta.isDark ? 'داكن' : 'فاتح',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        color: meta.isDark
+                                            ? Colors.white60
+                                            : Colors.black54,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -90,21 +105,24 @@ class SettingsScreen extends StatelessWidget {
                   children: [
                     SwitchListTile.adaptive(
                       title: const Text('عرض الملفات المخفية'),
-                      subtitle: const Text('إظهار الملفات والمجلدات التي تبدأ بنقطة (.)'),
+                      subtitle: const Text(
+                          'إظهار الملفات والمجلدات التي تبدأ بنقطة (.)'),
                       value: controller.showHiddenFiles,
                       onChanged: controller.setShowHiddenFiles,
                     ),
                     const Divider(),
                     SwitchListTile.adaptive(
                       title: const Text('تجاهل .nomedia'),
-                      subtitle: const Text('عرض الوسائط داخل المجلدات المخفية عن المعرض'),
+                      subtitle: const Text(
+                          'عرض الوسائط داخل المجلدات المخفية عن المعرض'),
                       value: controller.ignoreNomedia,
                       onChanged: controller.setIgnoreNomedia,
                     ),
                     const Divider(),
                     SwitchListTile.adaptive(
                       title: const Text('استخدام سلة المحذوفات'),
-                      subtitle: const Text('نقل الملفات المحذوفة إلى السلة لإمكانية استعادتها'),
+                      subtitle: const Text(
+                          'نقل الملفات المحذوفة إلى السلة لإمكانية استعادتها'),
                       value: controller.useRecycleBin,
                       onChanged: controller.setUseRecycleBin,
                     ),
@@ -127,7 +145,9 @@ class SettingsScreen extends StatelessWidget {
                       ),
                       title: const Text('إذن الوصول لجميع الملفات'),
                       subtitle: Text(
-                        controller.hasPermission ? 'مفعّل' : 'غير مفعّل - اضغط للتفعيل',
+                        controller.hasPermission
+                            ? 'مفعّل'
+                            : 'غير مفعّل - اضغط للتفعيل',
                       ),
                       onTap: () => controller.requestPermission(),
                     ),
@@ -144,9 +164,10 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     const Divider(),
                     const ListTile(
-                      leading: Icon(Icons.info_outline_rounded),
-                      title: Text('مدير الملفات Pro'),
-                      subtitle: Text('الإصدار 1.0.0 — خفيف وسريع وبدون إعلانات'),
+                      leading: Icon(Icons.code_rounded),
+                      title: Text('تطوير زيد الريمي'),
+                      subtitle:
+                          Text('الإصدار 1.1.0 — بخط المهند وبدون إعلانات'),
                     ),
                   ],
                 ),

@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import '../models/file_item.dart';
+import '../services/native_channel.dart';
 import '../state/file_manager_controller.dart';
+import '../widgets/file_icon_widget.dart';
+import 'archive_viewer_screen.dart';
+import 'image_viewer_screen.dart';
+import 'text_editor_screen.dart';
 
 class HomeDashboard extends StatelessWidget {
   final FileManagerController controller;
@@ -25,6 +30,46 @@ class HomeDashboard extends StatelessWidget {
     required this.onOpenHistory,
   });
 
+  String _relativeTime(DateTime dt) {
+    final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return 'الآن';
+    if (diff.inMinutes < 60) return 'منذ ${diff.inMinutes} دقيقة';
+    if (diff.inHours < 24) return 'منذ ${diff.inHours} ساعة';
+    return 'منذ ${diff.inDays} يوم';
+  }
+
+  Future<void> _openRecentItem(BuildContext context, FileItem item) async {
+    controller.recordHistory(item.path);
+    if (item.isImage) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              ImageViewerScreen(imagePaths: [item.path], initialIndex: 0),
+        ),
+      );
+    } else if (item.isArchive) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ArchiveViewerScreen(archivePath: item.path),
+        ),
+      );
+    } else if (item.isTextEditable) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => TextEditorScreen(
+            filePath: item.path,
+            defaultDirectory: p.dirname(item.path),
+          ),
+        ),
+      );
+    } else {
+      await NativeChannel.openFile(item.path);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final storage = controller.storageInfo;
@@ -35,13 +80,13 @@ class HomeDashboard extends StatelessWidget {
         : pct > 0.7
             ? const Color(0xFFFF9800)
             : Theme.of(context).colorScheme.primary;
+    final recent = controller.recentPreviewFiles;
 
     return RefreshIndicator(
       onRefresh: () => controller.refreshPermissionAndStorage(),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
         children: [
-          // Permission banner if not granted
           if (!controller.hasPermission)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -108,7 +153,7 @@ class HomeDashboard extends StatelessWidget {
 
           const SizedBox(height: 14),
 
-          // Row 2: Internal Storage Ring Card + Storage Analyzer/Cleaner Card
+          // Row 2: Internal Storage Ring Card + Storage Analyzer Card
           Row(
             children: [
               Expanded(
@@ -190,13 +235,15 @@ class HomeDashboard extends StatelessWidget {
                             width: 44,
                             height: 44,
                             decoration: BoxDecoration(
-                              color: const Color(0xFF3385FF)
-                                  .withValues(alpha: 0.12),
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .primary
+                                  .withValues(alpha: 0.14),
                               shape: BoxShape.circle,
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.pie_chart_rounded,
-                              color: Color(0xFF3385FF),
+                              color: Theme.of(context).colorScheme.primary,
                               size: 24,
                             ),
                           ),
@@ -237,7 +284,7 @@ class HomeDashboard extends StatelessWidget {
 
           const SizedBox(height: 12),
 
-          // Row 3 & 4: 10 Quick Tools Card (exact ES 5x2 layout)
+          // Row 3 & 4: 10 Quick Tools Card
           Card(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
@@ -318,22 +365,48 @@ class HomeDashboard extends StatelessWidget {
 
           const SizedBox(height: 12),
 
-          // Recent Files Card (exact ES bottom pill cards)
+          // Recent Files Card with Inline Preview (exact match to new video!)
           Card(
-            child: ListTile(
-              title: const Text(
-                'الملفات التي تم تنزيلها مؤخراً',
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
-              ),
-              trailing: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.visibility_rounded, size: 19, color: Colors.grey),
-                  SizedBox(width: 8),
-                  Icon(Icons.chevron_right_rounded, color: Colors.grey),
+            child: Column(
+              children: [
+                ListTile(
+                  title: const Text(
+                    'الملفات التي تم تنزيلها مؤخراً',
+                    style:
+                        TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                  ),
+                  trailing: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.visibility_rounded,
+                          size: 19, color: Colors.grey),
+                      SizedBox(width: 6),
+                      Icon(Icons.chevron_right_rounded, color: Colors.grey),
+                    ],
+                  ),
+                  onTap: () => onOpenCategory(FileCategory.recent),
+                ),
+                if (recent.isNotEmpty) ...[
+                  const Divider(height: 1),
+                  ...recent.take(4).map((item) => ListTile(
+                        dense: true,
+                        leading: FileIconWidget(item: item, size: 40),
+                        title: Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w500),
+                        ),
+                        subtitle: Text(
+                          '${_relativeTime(item.modified)}  •  ${FormatUtils.formatSize(item.size)}',
+                          style:
+                              const TextStyle(fontSize: 11, color: Colors.grey),
+                        ),
+                        onTap: () => _openRecentItem(context, item),
+                      )),
                 ],
-              ),
-              onTap: () => onOpenCategory(FileCategory.recent),
+              ],
             ),
           ),
 
@@ -347,14 +420,15 @@ class HomeDashboard extends StatelessWidget {
                 style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
               ),
               subtitle: controller.existingHistory.isNotEmpty
-                  ? Text('${controller.existingHistory.length} ملف مفتوح مؤخراً',
+                  ? Text(
+                      '${controller.existingHistory.length} ملف مفتوح مؤخراً',
                       style: const TextStyle(fontSize: 11.5))
                   : null,
               trailing: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(Icons.history_rounded, size: 19, color: Colors.grey),
-                  SizedBox(width: 8),
+                  SizedBox(width: 6),
                   Icon(Icons.chevron_right_rounded, color: Colors.grey),
                 ],
               ),

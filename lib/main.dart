@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'screens/main_shell.dart';
 import 'state/file_manager_controller.dart';
 import 'theme/app_theme.dart';
@@ -24,19 +23,13 @@ class ZaidFileManagerApp extends StatelessWidget {
         return MaterialApp(
           title: 'مدير الملفات',
           debugShowCheckedModeBanner: false,
-          locale: const Locale('ar'),
-          supportedLocales: const [
-            Locale('ar'),
-            Locale('en'),
-          ],
-          localizationsDelegates: const [
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          themeMode: controller.themeMode,
-          theme: AppTheme.light(controller.accentColor),
-          darkTheme: AppTheme.dark(controller.accentColor),
+          theme: AppTheme.fromPreset(controller.themePreset),
+          builder: (context, child) {
+            return Directionality(
+              textDirection: TextDirection.rtl,
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
           home: MainShell(controller: controller),
         );
       },

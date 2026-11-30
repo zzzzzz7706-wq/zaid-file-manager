@@ -26,16 +26,35 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  late PageController _pageController;
+  int _lastSyncedIndex = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _lastSyncedIndex = widget.controller.activeTabIndex;
+    _pageController = PageController(initialPage: _lastSyncedIndex);
+    widget.controller.addListener(_syncPageWithController);
+  }
+
+  void _syncPageWithController() {
+    final target = widget.controller.activeTabIndex;
+    if (target != _lastSyncedIndex && _pageController.hasClients) {
+      _lastSyncedIndex = target;
+      _pageController.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_syncPageWithController);
     WidgetsBinding.instance.removeObserver(this);
+    _pageController.dispose();
     super.dispose();
   }
 
@@ -285,8 +304,17 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             appBar: c.isSelectionMode
                 ? _buildSelectionAppBar(c)
                 : _buildEsAppBar(c),
-            body: c.activeTab.kind == TabKind.home
-                ? HomeDashboard(
+            body: PageView.builder(
+              controller: _pageController,
+              itemCount: c.tabs.length,
+              onPageChanged: (idx) {
+                _lastSyncedIndex = idx;
+                c.switchTab(idx);
+              },
+              itemBuilder: (context, idx) {
+                final tab = c.tabs[idx];
+                if (tab.kind == TabKind.home) {
+                  return HomeDashboard(
                     controller: c,
                     onOpenCategory: _openCategory,
                     onOpenAnalyzer: _openAnalyzer,
@@ -295,26 +323,72 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                     onOpenWifiServer: _openWifiServer,
                     onOpenSettings: _openSettings,
                     onOpenHistory: _openHistorySheet,
-                  )
-                : FileBrowserScreen(controller: c),
+                  );
+                }
+                return FileBrowserScreen(controller: c, tab: tab);
+              },
+            ),
           ),
         );
       },
     );
   }
 
+  // Exact ES-style Selection AppBar (frames 00:07 & 00:18: 1/239 | تحديد الكل | تحديد النطاق | إلغاء)
   PreferredSizeWidget _buildSelectionAppBar(FileManagerController c) {
+    final total = c.currentItems.length;
+    final count = c.selectedPaths.length;
+    final allSelected = total > 0 && count == total;
+
     return AppBar(
-      leading: IconButton(
-        icon: const Icon(Icons.close_rounded),
-        onPressed: () => c.clearSelection(),
+      automaticallyImplyLeading: false,
+      titleSpacing: 12,
+      title: Text(
+        '$count/$total',
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
       ),
-      title: Text('تم تحديد ${c.selectedPaths.length}'),
       actions: [
-        IconButton(
-          icon: const Icon(Icons.select_all_rounded),
-          tooltip: 'تحديد الكل',
-          onPressed: () => c.selectAll(),
+        TextButton.icon(
+          onPressed: () {
+            if (allSelected) {
+              c.clearSelection();
+            } else {
+              c.selectAll();
+            }
+          },
+          icon: Icon(
+            allSelected
+                ? Icons.deselect_rounded
+                : Icons.check_box_outlined,
+            color: Colors.white,
+            size: 18,
+          ),
+          label: Text(
+            allSelected ? 'إلغاء الكل' : 'تحديد الكل',
+            style: const TextStyle(color: Colors.white, fontSize: 12),
+          ),
+        ),
+        TextButton.icon(
+          onPressed: count >= 2 ? () => c.selectRange() : null,
+          icon: Icon(
+            Icons.linear_scale_rounded,
+            color: count >= 2 ? Colors.white : Colors.white54,
+            size: 18,
+          ),
+          label: Text(
+            'النطاق',
+            style: TextStyle(
+              color: count >= 2 ? Colors.white : Colors.white54,
+              fontSize: 12,
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: () => c.clearSelection(),
+          child: const Text(
+            'إلغاء',
+            style: TextStyle(color: Colors.white, fontSize: 12.5),
+          ),
         ),
       ],
     );
