@@ -245,6 +245,10 @@ class _EsDrawerState extends State<EsDrawer> {
                           Navigator.pop(context);
                           c.openLocalPath(p.join(c.rootPath, 'Download'));
                         }),
+                        _subTile('مجلد Android/data', onTap: () {
+                          Navigator.pop(context);
+                          c.openLocalPath(p.join(c.rootPath, 'Android', 'data'));
+                        }),
                       ],
 
                       _sectionHeader(

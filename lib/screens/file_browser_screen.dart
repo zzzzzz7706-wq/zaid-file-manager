@@ -100,6 +100,14 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
           ),
         );
       }
+    } else if (item.isApk) {
+      if (context.mounted) {
+        await FileDialogs.showApkDetailsDialog(context, item);
+      }
+    } else if (item.extension == 'zlock') {
+      if (context.mounted) {
+        await FileDialogs.showEncryptDecryptDialog(context, c, item);
+      }
     } else if (item.isArchive) {
       if (context.mounted) {
         final extracted = await Navigator.push<bool>(
@@ -185,7 +193,46 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                           ],
                         ),
                       )
-                    : isLoading && items.isEmpty
+                    : c.needsSafPrompt(currentPath)
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.security_rounded,
+                                          size: 56, color: Color(0xFF1B74E4)),
+                                      const SizedBox(height: 12),
+                                      const Text(
+                                        'الوصول إلى مجلد Android/data',
+                                        style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      const Text(
+                                        'يتطلب أندرويد منح صلاحية SAF مرة واحدة لعرض ملفات هذا المجلد. اضغط أدناه ثم اختر "استخدام هذا المجلد".',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(fontSize: 13),
+                                      ),
+                                      const SizedBox(height: 14),
+                                      FilledButton.icon(
+                                        onPressed: () =>
+                                            c.requestSafForPath(currentPath),
+                                        icon: const Icon(
+                                            Icons.folder_open_rounded),
+                                        label: const Text('منح الصلاحية الآن'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        : isLoading && items.isEmpty
                         ? const Center(child: CircularProgressIndicator())
                         : items.isEmpty
                             ? RefreshIndicator(
@@ -406,31 +453,31 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     switch (c.viewMode) {
       case ViewMode.largeIcons:
         return _buildGrid(context, items,
-            crossAxisCount: 3, iconSize: 80, fontSize: 14);
+            crossAxisCount: 3, iconSize: 72, fontSize: 13);
       case ViewMode.mediumIcons:
         return _buildGrid(context, items,
-            crossAxisCount: 4, iconSize: 68, fontSize: 13);
+            crossAxisCount: 4, iconSize: 60, fontSize: 11.8);
       case ViewMode.smallIcons:
         return _buildGrid(context, items,
-            crossAxisCount: 5, iconSize: 52, fontSize: 11.5);
+            crossAxisCount: 5, iconSize: 48, fontSize: 10.5);
       case ViewMode.largeList:
         return _buildList(context, items,
-            iconSize: 56, showDetails: false, dense: false);
+            iconSize: 54, showDetails: false, dense: false);
       case ViewMode.mediumList:
         return _buildList(context, items,
-            iconSize: 46, showDetails: false, dense: true);
+            iconSize: 44, showDetails: false, dense: true);
       case ViewMode.smallList:
         return _buildList(context, items,
-            iconSize: 36, showDetails: false, dense: true);
+            iconSize: 34, showDetails: false, dense: true);
       case ViewMode.largeDetails:
         return _buildList(context, items,
-            iconSize: 54, showDetails: true, dense: false);
+            iconSize: 52, showDetails: true, dense: false);
       case ViewMode.mediumDetails:
         return _buildList(context, items,
-            iconSize: 44, showDetails: true, dense: true);
+            iconSize: 42, showDetails: true, dense: true);
       case ViewMode.smallDetails:
         return _buildList(context, items,
-            iconSize: 34, showDetails: true, dense: true);
+            iconSize: 32, showDetails: true, dense: true);
     }
   }
 
@@ -444,35 +491,56 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     final primary = Theme.of(context).colorScheme.primary;
     final folderColor = AppTheme.metaOf(c.themePreset).folderColor;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isSeasonal = c.themePreset != AppThemePreset.esClassic;
     final nameColor = isDark ? Colors.white : const Color(0xFF0A0A0A);
 
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(6, 8, 6, 28),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
-        mainAxisSpacing: 4,
-        crossAxisSpacing: 2,
-        childAspectRatio: crossAxisCount >= 5 ? 0.76 : 0.86,
+        mainAxisSpacing: 6,
+        crossAxisSpacing: 4,
+        childAspectRatio: crossAxisCount == 3
+            ? 0.78
+            : crossAxisCount == 4
+                ? 0.70
+                : 0.66,
       ),
       itemCount: items.length,
       itemBuilder: (context, idx) {
         final item = items[idx];
         final selected = c.selectedPaths.contains(item.path);
+        final pinned = c.isPinned(item.path);
         final dragPayload = c.isSelectionMode && selected
             ? c.selectedPaths.toList()
             : [item.path];
 
+        final tileBg = selected
+            ? primary.withValues(alpha: 0.22)
+            : isSeasonal
+                ? (isDark
+                    ? const Color(0xFF0E1729).withValues(alpha: 0.74)
+                    : Colors.white.withValues(alpha: 0.78))
+                : null;
+
         Widget tileContent = Container(
-          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
+          padding: const EdgeInsets.fromLTRB(3, 6, 3, 4),
           decoration: BoxDecoration(
-            color: selected ? primary.withValues(alpha: 0.18) : null,
-            borderRadius: BorderRadius.circular(10),
+            color: tileBg,
+            borderRadius: BorderRadius.circular(11),
             border: selected
-                ? Border.all(color: primary, width: 1.4)
-                : null,
+                ? Border.all(color: primary, width: 1.5)
+                : isSeasonal
+                    ? Border.all(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.10)
+                            : Colors.white.withValues(alpha: 0.90),
+                        width: 0.8,
+                      )
+                    : null,
           ),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.start,
             children: [
               Stack(
                 clipBehavior: Clip.none,
@@ -482,6 +550,20 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                     size: iconSize,
                     folderColor: folderColor,
                   ),
+                  if (pinned && !c.isSelectionMode)
+                    Positioned(
+                      top: -2,
+                      right: -2,
+                      child: Container(
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: BoxDecoration(
+                          color: primary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.push_pin_rounded,
+                            size: 11, color: Colors.white),
+                      ),
+                    ),
                   if (c.isSelectionMode)
                     Positioned(
                       bottom: -2,
@@ -505,17 +587,19 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                     ),
                 ],
               ),
-              const SizedBox(height: 3),
-              Text(
-                item.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: fontSize,
-                  fontWeight: FontWeight.w700,
-                  color: nameColor,
-                  height: 1.15,
+              const SizedBox(height: 4),
+              Expanded(
+                child: Text(
+                  FormatUtils.toEnglishDigits(item.name),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: fontSize,
+                    fontWeight: FontWeight.w700,
+                    color: nameColor,
+                    height: 1.16,
+                  ),
                 ),
               ),
             ],
@@ -734,15 +818,18 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
               }, color: Colors.redAccent),
               _actionBtn(
                 Icons.drive_file_rename_outline_rounded,
-                'إعادة تسمية',
-                singleItem == null
-                    ? null
-                    : () {
-                        FileDialogs.showRenameDialog(context, singleItem, () {
-                          c.clearSelection();
-                          c.refreshCurrentDir();
-                        });
-                      },
+                selectedList.length > 1 ? 'تسمية جماعية' : 'إعادة تسمية',
+                () {
+                  if (singleItem != null) {
+                    FileDialogs.showRenameDialog(context, singleItem, () {
+                      c.clearSelection();
+                      c.refreshAllLocalTabs();
+                    });
+                  } else {
+                    FileDialogs.showBatchRenameDialog(
+                        context, c, selectedList);
+                  }
+                },
               ),
               PopupMenuButton<String>(
                 icon: const Column(
@@ -757,11 +844,41 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                   if (val == 'share') {
                     await NativeChannel.shareFiles(selectedList);
                     c.clearSelection();
+                  } else if (val == 'copy_to') {
+                    await FileDialogs.showCopyMoveToDialog(
+                        context, c, selectedList,
+                        isMove: false);
+                  } else if (val == 'move_to') {
+                    await FileDialogs.showCopyMoveToDialog(
+                        context, c, selectedList,
+                        isMove: true);
                   } else if (val == 'zip') {
                     await FileDialogs.showCompressDialog(
                         context, c, selectedList);
+                  } else if (val == 'encrypt' &&
+                      singleItem != null &&
+                      !singleItem.isDirectory) {
+                    await FileDialogs.showEncryptDecryptDialog(
+                        context, c, singleItem);
+                  } else if (val == 'pin' && singleItem != null) {
+                    await c.togglePin(singleItem.path);
+                    c.clearSelection();
+                    if (context.mounted) {
+                      _showFloatingToast(
+                        context,
+                        c.isPinned(singleItem.path)
+                            ? 'تم التثبيت في المقدمة'
+                            : 'تم إلغاء التثبيت',
+                      );
+                    }
                   } else if (val == 'props' && singleItem != null) {
-                    await FileDialogs.showPropertiesDialog(context, singleItem);
+                    if (singleItem.isApk) {
+                      await FileDialogs.showApkDetailsDialog(
+                          context, singleItem);
+                    } else {
+                      await FileDialogs.showPropertiesDialog(
+                          context, singleItem);
+                    }
                   } else if (val == 'fav' &&
                       singleItem != null &&
                       singleItem.isDirectory) {
@@ -778,17 +895,93 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                   }
                 },
                 itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'share', child: Text('مشاركة')),
-                  const PopupMenuItem(value: 'zip', child: Text('ضغط إلى ZIP')),
+                  const PopupMenuItem(
+                    value: 'share',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.share_rounded, size: 20),
+                      title: Text('مشاركة'),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'move_to',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.drive_file_move_rounded, size: 20),
+                      title: Text('نقل إلى...'),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'copy_to',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.file_copy_rounded, size: 20),
+                      title: Text('نسخ إلى...'),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'zip',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.folder_zip_rounded, size: 20),
+                      title: Text('ضغط إلى ZIP'),
+                    ),
+                  ),
+                  if (singleItem != null && !singleItem.isDirectory)
+                    PopupMenuItem(
+                      value: 'encrypt',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          singleItem.extension == 'zlock'
+                              ? Icons.lock_open_rounded
+                              : Icons.lock_rounded,
+                          size: 20,
+                        ),
+                        title: Text(singleItem.extension == 'zlock'
+                            ? 'فك التشفير'
+                            : 'تشفير بكلمة مرور'),
+                      ),
+                    ),
                   if (singleItem != null)
-                    const PopupMenuItem(value: 'props', child: Text('خصائص')),
+                    PopupMenuItem(
+                      value: 'pin',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.push_pin_rounded, size: 20),
+                        title: Text(c.isPinned(singleItem.path)
+                            ? 'إلغاء التثبيت من المقدمة'
+                            : 'تثبيت في المقدمة'),
+                      ),
+                    ),
+                  if (singleItem != null)
+                    const PopupMenuItem(
+                      value: 'props',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.info_outline_rounded, size: 20),
+                        title: Text('خصائص والبصمة الرقمية'),
+                      ),
+                    ),
                   if (singleItem != null && singleItem.isDirectory)
                     PopupMenuItem(
                       value: 'fav',
-                      child: Text(
-                        c.isFavorite(singleItem.path)
-                            ? 'إزالة من المفضلة'
-                            : 'إضافة للمفضلة',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.star_rounded, size: 20),
+                        title: Text(
+                          c.isFavorite(singleItem.path)
+                              ? 'إزالة من المفضلة'
+                              : 'إضافة للمفضلة',
+                        ),
                       ),
                     ),
                 ],

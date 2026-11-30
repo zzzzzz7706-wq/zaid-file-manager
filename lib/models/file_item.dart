@@ -172,6 +172,16 @@ class FileItem {
 }
 
 class FormatUtils {
+  static String toEnglishDigits(String input) {
+    const ar = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+    const fa = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+    var out = input;
+    for (int i = 0; i < 10; i++) {
+      out = out.replaceAll(ar[i], '$i').replaceAll(fa[i], '$i');
+    }
+    return out;
+  }
+
   static String formatSize(int bytes) {
     if (bytes <= 0) return '0 B';
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -181,17 +191,19 @@ class FormatUtils {
       value /= 1024;
       unitIndex++;
     }
-    if (unitIndex == 0) return '$bytes B';
-    return '${value.toStringAsFixed(value >= 100 ? 0 : 2)} ${units[unitIndex]}';
+    if (unitIndex == 0) return toEnglishDigits('$bytes B');
+    return toEnglishDigits(
+        '${value.toStringAsFixed(value >= 100 ? 0 : 2)} ${units[unitIndex]}');
   }
 
   static String formatDate(DateTime dt) {
     String two(int n) => n < 10 ? '0$n' : '$n';
-    return '${dt.year}/${two(dt.month)}/${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}';
+    return toEnglishDigits(
+        '${dt.year}/${two(dt.month)}/${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}');
   }
 
   static String formatShortDate(DateTime dt) {
     String two(int n) => n < 10 ? '0$n' : '$n';
-    return '${dt.year}/${two(dt.month)}/${two(dt.day)}';
+    return toEnglishDigits('${dt.year}/${two(dt.month)}/${two(dt.day)}');
   }
 }

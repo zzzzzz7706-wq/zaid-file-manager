@@ -64,14 +64,18 @@ class FileManagerController extends ChangeNotifier {
   List<String> clipboardPaths = [];
   ClipboardOperation? clipboardOp;
 
-  // Bookmarks & history
+  // Bookmarks, pinned items & history
   List<String> favorites = [];
+  List<String> pinnedPaths = [];
   List<String> history = [];
+  final Set<String> _safRequiredPaths = {};
 
   TabItem get activeTab => tabs[activeTabIndex];
   bool get isSelectionMode => selectedPaths.isNotEmpty;
   bool get hasClipboard => clipboardPaths.isNotEmpty && clipboardOp != null;
   String get rootPath => storageInfo.rootPath;
+
+  bool needsSafPrompt(String path) => _safRequiredPaths.contains(path);
 
   List<FileItem> itemsForTab(TabItem tab) => _tabItemsCache[tab.id] ?? [];
   bool isTabLoading(TabItem tab) => _loadingTabIds.contains(tab.id);
@@ -94,6 +98,7 @@ class FileManagerController extends ChangeNotifier {
     themePreset = AppThemePreset
         .values[presetIdx.clamp(0, AppThemePreset.values.length - 1)];
     favorites = _prefs!.getStringList('favorites') ?? [];
+    pinnedPaths = _prefs!.getStringList('pinnedPaths') ?? [];
     history = _prefs!.getStringList('history') ?? [];
 
     await refreshPermissionAndStorage();
@@ -288,19 +293,78 @@ class FileManagerController extends ChangeNotifier {
   }
 
   // --- Directory Loading ---
+  bool _isRestrictedAndroidPath(String path) {
+    final norm = path.replaceAll('\\', '/');
+    return norm.endsWith('/Android/data') ||
+        norm.contains('/Android/data/') ||
+        norm.endsWith('/Android/obb') ||
+        norm.contains('/Android/obb/');
+  }
+
   Future<void> loadDirectoryForTab(TabItem tab) async {
     if (tab.kind != TabKind.local) return;
     _loadingTabIds.add(tab.id);
     notifyListeners();
-    final items = await FileService.listDirectory(
+    var items = await FileService.listDirectory(
       tab.path,
       showHidden: showHiddenFiles,
       sortField: sortField,
       ascending: sortAscending,
     );
+
+    if (items.isEmpty && _isRestrictedAndroidPath(tab.path)) {
+      final hasSaf = await NativeChannel.hasSafAccess(tab.path);
+      if (hasSaf) {
+        _safRequiredPaths.remove(tab.path);
+        items = await NativeChannel.listSafDirectory(tab.path);
+        items.sort((a, b) {
+          if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+      } else {
+        _safRequiredPaths.add(tab.path);
+      }
+    } else {
+      _safRequiredPaths.remove(tab.path);
+    }
+
+    // Float pinned items to the very top!
+    if (pinnedPaths.isNotEmpty && items.isNotEmpty) {
+      final pinned = <FileItem>[];
+      final rest = <FileItem>[];
+      for (final it in items) {
+        if (pinnedPaths.contains(it.path)) {
+          pinned.add(it);
+        } else {
+          rest.add(it);
+        }
+      }
+      items = [...pinned, ...rest];
+    }
+
     _tabItemsCache[tab.id] = items;
     _loadingTabIds.remove(tab.id);
     notifyListeners();
+  }
+
+  Future<void> requestSafForPath(String path) async {
+    final granted = await NativeChannel.requestSafAccess(path);
+    if (granted) {
+      _safRequiredPaths.remove(path);
+      await refreshCurrentDir();
+    }
+  }
+
+  bool isPinned(String path) => pinnedPaths.contains(path);
+
+  Future<void> togglePin(String path) async {
+    if (pinnedPaths.contains(path)) {
+      pinnedPaths.remove(path);
+    } else {
+      pinnedPaths.insert(0, path);
+    }
+    _prefs?.setStringList('pinnedPaths', pinnedPaths);
+    await refreshAllLocalTabs();
   }
 
   Future<void> refreshAllLocalTabs() async {

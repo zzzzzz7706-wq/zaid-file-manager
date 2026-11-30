@@ -12,7 +12,7 @@ class FileIconWidget extends StatefulWidget {
   const FileIconWidget({
     super.key,
     required this.item,
-    this.size = 64,
+    this.size = 62,
     this.folderColor,
   });
 
@@ -22,6 +22,7 @@ class FileIconWidget extends StatefulWidget {
 
 class _FileIconWidgetState extends State<FileIconWidget> {
   String? _thumbPath;
+  String? _folderAppIconPath;
 
   @override
   void initState() {
@@ -34,13 +35,27 @@ class _FileIconWidgetState extends State<FileIconWidget> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.path != widget.item.path) {
       _thumbPath = null;
+      _folderAppIconPath = null;
       _loadNativePreview();
     }
   }
 
   void _loadNativePreview() {
     final item = widget.item;
-    if (item.isDirectory) return;
+    if (item.isDirectory) {
+      final cachedApp = NativeChannel.getCachedFolderAppIcon(item.name);
+      if (cachedApp != null) {
+        _folderAppIconPath = cachedApp;
+        return;
+      }
+      NativeChannel.getFolderAppIcon(item.name).then((path) {
+        if (mounted && path != null && path.isNotEmpty) {
+          setState(() => _folderAppIconPath = path);
+        }
+      });
+      return;
+    }
+
     if (!item.isVideo && !item.isApk) return;
 
     final cached = NativeChannel.getCachedThumb(item.path);
@@ -62,6 +77,15 @@ class _FileIconWidgetState extends State<FileIconWidget> {
 
   @override
   Widget build(BuildContext context) {
+    // STRICT uniform bounding box so EVERY file & folder aligns identically!
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: Center(child: _buildInner()),
+    );
+  }
+
+  Widget _buildInner() {
     final item = widget.item;
     final size = widget.size;
 
@@ -69,30 +93,39 @@ class _FileIconWidgetState extends State<FileIconWidget> {
       return _buildFolderIcon(item, size);
     }
 
-    // Crisp Image Thumbnail
+    // Encrypted .zlock vault file
+    if (item.extension == 'zlock') {
+      return _buildUniformSheet(
+        color: const Color(0xFF455A64),
+        icon: Icons.lock_rounded,
+        label: 'LOCK',
+        size: size,
+      );
+    }
+
+    // Crisp Image Thumbnail (strict uniform size)
     if (item.isImage) {
       return Container(
-        width: size,
-        height: size,
+        width: size * 0.92,
+        height: size * 0.92,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.black.withValues(alpha: 0.08), width: 0.8),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+              color: Colors.black.withValues(alpha: 0.10), width: 0.8),
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(9),
           child: Image(
             image: ResizeImage(
               FileImage(File(item.path)),
               width: 180,
             ),
-            width: size,
-            height: size,
             fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => _buildDocBadge(
-              Icons.image_rounded,
-              const Color(0xFFFFA000),
-              'IMG',
-              size,
+            errorBuilder: (_, __, ___) => _buildUniformSheet(
+              color: const Color(0xFFFFA000),
+              icon: Icons.image_rounded,
+              label: 'IMG',
+              size: size,
             ),
           ),
         ),
@@ -103,39 +136,40 @@ class _FileIconWidgetState extends State<FileIconWidget> {
     if (item.isVideo) {
       if (_thumbPath != null && File(_thumbPath!).existsSync()) {
         return Container(
-          width: size,
-          height: size,
+          width: size * 0.92,
+          height: size * 0.92,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.black.withValues(alpha: 0.12), width: 0.8),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+                color: Colors.black.withValues(alpha: 0.14), width: 0.8),
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(9),
             child: Stack(
               fit: StackFit.expand,
               children: [
                 Image.file(
                   File(_thumbPath!),
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => _buildDocBadge(
-                    Icons.play_arrow_rounded,
-                    const Color(0xFF8E24AA),
-                    'VID',
-                    size,
+                  errorBuilder: (_, __, ___) => _buildUniformSheet(
+                    color: const Color(0xFF8E24AA),
+                    icon: Icons.play_arrow_rounded,
+                    label: 'VID',
+                    size: size,
                   ),
                 ),
                 Center(
                   child: Container(
-                    width: size * 0.42,
-                    height: size * 0.42,
+                    width: size * 0.40,
+                    height: size * 0.40,
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.58),
+                      color: Colors.black.withValues(alpha: 0.6),
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
                       Icons.play_arrow_rounded,
                       color: Colors.white,
-                      size: size * 0.28,
+                      size: size * 0.26,
                     ),
                   ),
                 ),
@@ -144,44 +178,45 @@ class _FileIconWidgetState extends State<FileIconWidget> {
           ),
         );
       }
-      return _buildDocBadge(
-        Icons.play_circle_fill_rounded,
-        const Color(0xFF8E24AA),
-        item.extension.toUpperCase(),
-        size,
+      return _buildUniformSheet(
+        color: const Color(0xFF8E24AA),
+        icon: Icons.play_circle_fill_rounded,
+        label: item.extension.isEmpty ? 'VID' : item.extension.toUpperCase(),
+        size: size,
       );
     }
 
-    // Real APK App Icon
+    // Real APK App Icon (strict uniform size)
     if (item.isApk) {
       if (_thumbPath != null && File(_thumbPath!).existsSync()) {
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Image.file(
-            File(_thumbPath!),
-            width: size,
-            height: size,
-            fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => _buildDocBadge(
-              Icons.android_rounded,
-              const Color(0xFF00BFA5),
-              'APK',
-              size,
+        return SizedBox(
+          width: size * 0.90,
+          height: size * 0.90,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.file(
+              File(_thumbPath!),
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => _buildUniformSheet(
+                color: const Color(0xFF00BFA5),
+                icon: Icons.android_rounded,
+                label: 'APK',
+                size: size,
+              ),
             ),
           ),
         );
       }
-      return _buildDocBadge(
-        Icons.android_rounded,
-        const Color(0xFF00BFA5),
-        'APK',
-        size,
+      return _buildUniformSheet(
+        color: const Color(0xFF00BFA5),
+        icon: Icons.android_rounded,
+        label: 'APK',
+        size: size,
       );
     }
 
-    // Bold ES-style PDF icon (vivid red document sheet like frame 00:00!)
     if (item.extension == 'pdf') {
-      return _buildSolidDocSheet(
+      return _buildUniformSheet(
         color: const Color(0xFFEF5350),
         icon: Icons.picture_as_pdf_rounded,
         label: 'PDF',
@@ -190,8 +225,8 @@ class _FileIconWidgetState extends State<FileIconWidget> {
     }
 
     if (item.extension == 'html' || item.extension == 'htm') {
-      return _buildSolidDocSheet(
-        color: const Color(0xFF42A5F5),
+      return _buildUniformSheet(
+        color: const Color(0xFF2196F3),
         icon: Icons.public_rounded,
         label: 'HTML',
         size: size,
@@ -199,7 +234,7 @@ class _FileIconWidgetState extends State<FileIconWidget> {
     }
 
     if (item.extension == 'doc' || item.extension == 'docx') {
-      return _buildSolidDocSheet(
+      return _buildUniformSheet(
         color: const Color(0xFF1976D2),
         icon: Icons.description_rounded,
         label: 'DOC',
@@ -207,8 +242,10 @@ class _FileIconWidgetState extends State<FileIconWidget> {
       );
     }
 
-    if (item.extension == 'xls' || item.extension == 'xlsx' || item.extension == 'csv') {
-      return _buildSolidDocSheet(
+    if (item.extension == 'xls' ||
+        item.extension == 'xlsx' ||
+        item.extension == 'csv') {
+      return _buildUniformSheet(
         color: const Color(0xFF2E7D32),
         icon: Icons.table_chart_rounded,
         label: 'XLS',
@@ -217,7 +254,7 @@ class _FileIconWidgetState extends State<FileIconWidget> {
     }
 
     if (item.isAudio) {
-      return _buildSolidDocSheet(
+      return _buildUniformSheet(
         color: const Color(0xFFE91E63),
         icon: Icons.music_note_rounded,
         label: item.extension.isEmpty ? 'MP3' : item.extension.toUpperCase(),
@@ -226,7 +263,7 @@ class _FileIconWidgetState extends State<FileIconWidget> {
     }
 
     if (item.isArchive) {
-      return _buildSolidDocSheet(
+      return _buildUniformSheet(
         color: const Color(0xFF795548),
         icon: Icons.folder_zip_rounded,
         label: item.extension.isEmpty ? 'ZIP' : item.extension.toUpperCase(),
@@ -235,7 +272,7 @@ class _FileIconWidgetState extends State<FileIconWidget> {
     }
 
     if (item.isTextEditable) {
-      return _buildSolidDocSheet(
+      return _buildUniformSheet(
         color: const Color(0xFF1E88E5),
         icon: Icons.code_rounded,
         label: item.extension.isEmpty ? 'TXT' : item.extension.toUpperCase(),
@@ -243,11 +280,11 @@ class _FileIconWidgetState extends State<FileIconWidget> {
       );
     }
 
-    return _buildDocBadge(
-      Icons.insert_drive_file_rounded,
-      const Color(0xFF607D8B),
-      item.extension.isEmpty ? 'FILE' : item.extension.toUpperCase(),
-      size,
+    return _buildUniformSheet(
+      color: const Color(0xFF607D8B),
+      icon: Icons.insert_drive_file_rounded,
+      label: item.extension.isEmpty ? 'FILE' : item.extension.toUpperCase(),
+      size: size,
     );
   }
 
@@ -278,34 +315,58 @@ class _FileIconWidgetState extends State<FileIconWidget> {
     }
 
     final baseColor = widget.folderColor ?? AppTheme.esFolderBlue;
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Icon(
-            Icons.folder_rounded,
-            size: size * 1.12,
-            color: item.isHidden
-                ? baseColor.withValues(alpha: 0.45)
-                : baseColor,
-          ),
-          if (overlay != null)
-            Positioned(
-              bottom: size * 0.20,
-              child: Icon(
-                overlay,
-                size: size * 0.36,
+    final hasAppIcon = _folderAppIconPath != null &&
+        File(_folderAppIconPath!).existsSync();
+
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Icon(
+          Icons.folder_rounded,
+          size: size,
+          color: item.isHidden
+              ? baseColor.withValues(alpha: 0.45)
+              : baseColor,
+        ),
+        if (hasAppIcon)
+          Positioned(
+            bottom: size * 0.16,
+            child: Container(
+              width: size * 0.44,
+              height: size * 0.44,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
                 color: Colors.white,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.18),
+                    blurRadius: 3,
+                  ),
+                ],
+              ),
+              child: ClipOval(
+                child: Image.file(
+                  File(_folderAppIconPath!),
+                  fit: BoxFit.cover,
+                ),
               ),
             ),
-        ],
-      ),
+          )
+        else if (overlay != null)
+          Positioned(
+            bottom: size * 0.21,
+            child: Icon(
+              overlay,
+              size: size * 0.34,
+              color: Colors.white,
+            ),
+          ),
+      ],
     );
   }
 
-  Widget _buildSolidDocSheet({
+  Widget _buildUniformSheet({
     required Color color,
     required IconData icon,
     required String label,
@@ -314,13 +375,13 @@ class _FileIconWidgetState extends State<FileIconWidget> {
     final shortLabel = label.length > 4 ? label.substring(0, 4) : label;
     return Container(
       width: size * 0.88,
-      height: size * 0.96,
+      height: size * 0.88,
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(11),
         boxShadow: [
           BoxShadow(
-            color: color.withValues(alpha: 0.24),
+            color: color.withValues(alpha: 0.25),
             blurRadius: 4,
             offset: const Offset(0, 2),
           ),
@@ -329,54 +390,16 @@ class _FileIconWidgetState extends State<FileIconWidget> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, color: Colors.white, size: size * 0.44),
+          Icon(icon, color: Colors.white, size: size * 0.42),
           if (size >= 34) ...[
             const SizedBox(height: 2),
             Text(
               shortLabel,
               style: TextStyle(
                 color: Colors.white,
-                fontSize: (size * 0.17).clamp(7.5, 11.0),
+                fontSize: (size * 0.16).clamp(7.5, 11.0),
                 fontWeight: FontWeight.bold,
                 height: 1.0,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDocBadge(IconData icon, Color color, String label, double size) {
-    final shortLabel = label.length > 4 ? label.substring(0, 4) : label;
-    return Container(
-      width: size * 0.9,
-      height: size * 0.94,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.35), width: 0.9),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: color, size: size * 0.46),
-          if (shortLabel.isNotEmpty && size >= 34) ...[
-            const SizedBox(height: 2),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0.5),
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                shortLabel,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 8,
-                  fontWeight: FontWeight.bold,
-                  height: 1.1,
-                ),
               ),
             ),
           ],

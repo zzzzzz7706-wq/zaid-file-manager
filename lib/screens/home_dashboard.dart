@@ -6,6 +6,7 @@ import '../state/file_manager_controller.dart';
 import '../widgets/file_icon_widget.dart';
 import '../widgets/theme_background.dart';
 import 'archive_viewer_screen.dart';
+import 'duplicate_finder_screen.dart';
 import 'image_viewer_screen.dart';
 import 'music_player_screen.dart';
 import 'text_editor_screen.dart';
@@ -350,10 +351,16 @@ class HomeDashboard extends StatelessWidget {
                     onTap: onOpenTextEditor,
                   ),
                   _toolItem(
-                    label: 'الشبكة',
-                    icon: Icons.public_rounded,
+                    label: 'المكررات',
+                    icon: Icons.filter_none_rounded,
                     color: const Color(0xFF00ACC1),
-                    onTap: onOpenWifiServer,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            DuplicateFinderScreen(controller: controller),
+                      ),
+                    ),
                   ),
                   _toolItem(
                     label: 'المحذوفات',
@@ -368,11 +375,11 @@ class HomeDashboard extends StatelessWidget {
                     onTap: () => onOpenCategory(FileCategory.largeFiles),
                   ),
                   _toolItem(
-                    label: 'الكاميرا',
-                    icon: Icons.camera_alt_rounded,
-                    color: const Color(0xFFEC407A),
-                    onTap: () => controller
-                        .openLocalPath(p.join(controller.rootPath, 'DCIM')),
+                    label: 'Android/data',
+                    icon: Icons.android_rounded,
+                    color: const Color(0xFF43A047),
+                    onTap: () => controller.openLocalPath(
+                        p.join(controller.rootPath, 'Android', 'data')),
                   ),
                   _toolItem(
                     label: 'الإعدادات',

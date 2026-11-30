@@ -1,8 +1,12 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import '../models/file_item.dart';
+import '../screens/archive_viewer_screen.dart';
 import '../services/file_service.dart';
+import '../services/native_channel.dart';
+import '../services/power_tools_service.dart';
 import '../state/file_manager_controller.dart';
 
 class FileDialogs {
@@ -45,7 +49,8 @@ class FileDialogs {
                 controller: nameCtrl,
                 autofocus: true,
                 decoration: InputDecoration(
-                  labelText: isFolder ? 'اسم المجلد' : 'اسم الملف (مثل notes.txt)',
+                  labelText:
+                      isFolder ? 'اسم المجلد' : 'اسم الملف (مثل notes.txt)',
                   border: const OutlineInputBorder(),
                 ),
               ),
@@ -66,7 +71,7 @@ class FileDialogs {
                   await FileService.createFile(dirPath, name);
                 }
                 if (ctx.mounted) Navigator.pop(ctx);
-                await controller.refreshCurrentDir();
+                await controller.refreshAllLocalTabs();
               },
               child: const Text('إنشاء'),
             ),
@@ -122,34 +127,147 @@ class FileDialogs {
     );
   }
 
+  /// Exclusive Power Feature: Batch Rename multiple selected files at once!
+  static Future<void> showBatchRenameDialog(
+    BuildContext context,
+    FileManagerController controller,
+    List<String> paths,
+  ) async {
+    final prefixCtrl = TextEditingController();
+    final suffixCtrl = TextEditingController();
+    final findCtrl = TextEditingController();
+    final replaceCtrl = TextEditingController();
+    bool addNumbers = true;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text('إعادة تسمية جماعية (${paths.length})'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: prefixCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'بادئة قبل الاسم (اختياري)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: suffixCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'لاحقة بعد الاسم (اختياري)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: findCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'بحث عن نص للاستبدال',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: replaceCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'استبدال بـ',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: addNumbers,
+                  onChanged: (v) => setState(() => addNumbers = v ?? true),
+                  title: const Text('إضافة ترقيم تلقائي (_001, _002)',
+                      style: TextStyle(fontSize: 13)),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                final count = await PowerToolsService.batchRename(
+                  paths,
+                  prefix: prefixCtrl.text,
+                  suffix: suffixCtrl.text,
+                  findText: findCtrl.text,
+                  replaceText: replaceCtrl.text,
+                  addNumbers: addNumbers,
+                );
+                controller.clearSelection();
+                await controller.refreshAllLocalTabs();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('تمت إعادة تسمية $count عنصر بنجاح')),
+                  );
+                }
+              },
+              child: const Text('تطبيق'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// ES-style Delete Confirm Dialog showing total file size (Image 4)
   static Future<void> showDeleteConfirmDialog(
     BuildContext context,
     FileManagerController controller,
     List<String> paths,
   ) async {
-    bool permanent = !controller.useRecycleBin;
+    bool useRecycle = controller.useRecycleBin;
+    int totalBytes = 0;
+    for (final path in paths) {
+      try {
+        if (FileSystemEntity.typeSync(path) == FileSystemEntityType.file) {
+          totalBytes += File(path).lengthSync();
+        }
+      } catch (_) {}
+    }
+
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
-          title: Text('حذف ${paths.length} عنصر'),
+          title: Text(useRecycle ? 'نقل إلى سلة المحذوفات' : 'حذف نهائي'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 paths.length == 1
-                    ? 'هل تريد حذف "${p.basename(paths.first)}"؟'
-                    : 'هل تريد حذف ${paths.length} عناصر محددة؟',
+                    ? 'هل أنت متأكد من حذف "${p.basename(paths.first)}"؟'
+                    : 'هل أنت متأكد من حذف ${paths.length} عناصر محددة؟',
               ),
-              const SizedBox(height: 10),
+              if (totalBytes > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'الحجم: ${FormatUtils.formatSize(totalBytes)}',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 13.5),
+                ),
+              ],
+              const SizedBox(height: 8),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
-                value: permanent,
-                onChanged: (v) => setState(() => permanent = v ?? false),
+                value: useRecycle,
+                onChanged: (v) => setState(() => useRecycle = v ?? true),
                 title: const Text(
-                  'حذف نهائي (بدون سلة المحذوفات)',
-                  style: TextStyle(fontSize: 13),
+                  'الانتقال إلى سلة المحذوفات',
+                  style: TextStyle(fontSize: 13.5),
                 ),
               ),
             ],
@@ -160,15 +278,279 @@ class FileDialogs {
               child: const Text('إلغاء'),
             ),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              style: FilledButton.styleFrom(
+                backgroundColor: useRecycle
+                    ? Theme.of(ctx).colorScheme.primary
+                    : Colors.redAccent,
+              ),
               onPressed: () async {
                 Navigator.pop(ctx);
-                await controller.deletePaths(paths, forcePermanent: permanent);
+                await controller.deletePaths(paths,
+                    forcePermanent: !useRecycle);
               },
-              child: const Text('حذف'),
+              child: const Text('موافق'),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// ES-style Rich APK Properties & Content Inspector Dialog (Image 1)
+  static Future<void> showApkDetailsDialog(
+    BuildContext context,
+    FileItem item,
+  ) async {
+    final details = await NativeChannel.getApkDetails(item.path);
+    if (!context.mounted) return;
+    if (details == null) {
+      await NativeChannel.openFile(item.path);
+      return;
+    }
+
+    final appName = details['appName'] as String? ?? item.name;
+    final pkgName = details['packageName'] as String? ?? '';
+    final verName = details['versionName'] as String? ?? '';
+    final verCode = details['versionCode']?.toString() ?? '';
+    final installedVer = details['installedVersion'] as String? ?? '';
+    final sizeBytes = (details['sizeBytes'] as num?)?.toInt() ?? item.size;
+    final iconPath = details['iconPath'] as String?;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('خصائص التطبيق (APK)'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                if (iconPath != null && File(iconPath).existsSync())
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.file(File(iconPath), width: 52, height: 52),
+                  )
+                else
+                  const Icon(Icons.android_rounded,
+                      size: 48, color: Color(0xFF00BFA5)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    item.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 20),
+            _propRow('الاسم', appName),
+            _propRow('النسخة', '$verName ($verCode)'),
+            if (installedVer.isNotEmpty) _propRow('المثبت حالياً', installedVer),
+            _propRow('الحجم', FormatUtils.formatSize(sizeBytes)),
+            if (pkgName.isNotEmpty) _propRow('الحزمة', pkgName),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ArchiveViewerScreen(archivePath: item.path),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.folder_zip_rounded),
+              label: const Text('استعراض محتوى APK'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              NativeChannel.shareFiles([item.path]);
+            },
+            child: const Text('مشاركة'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              NativeChannel.openFile(item.path);
+            },
+            child: const Text('تثبيت'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Password Vault Encryption / Decryption Dialog
+  static Future<void> showEncryptDecryptDialog(
+    BuildContext context,
+    FileManagerController controller,
+    FileItem item,
+  ) async {
+    final isLocked = item.extension == 'zlock';
+    final passCtrl = TextEditingController();
+    bool deleteOriginal = false;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text(isLocked ? 'فك تشفير الملف' : 'تشفير الملف بكلمة مرور'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                item.name,
+                style: const TextStyle(fontSize: 13, color: Colors.grey),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: passCtrl,
+                obscureText: true,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'كلمة المرور',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.lock_rounded),
+                ),
+              ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: deleteOriginal,
+                onChanged: (v) => setState(() => deleteOriginal = v ?? false),
+                title: Text(
+                  isLocked
+                      ? 'حذف الملف المشفر بعد فك التشفير'
+                      : 'حذف الملف الأصلي بعد التشفير',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final pass = passCtrl.text;
+                if (pass.isEmpty) return;
+                Navigator.pop(ctx);
+                try {
+                  final out = isLocked
+                      ? await PowerToolsService.decryptFile(item.path, pass)
+                      : await PowerToolsService.encryptFile(item.path, pass);
+                  if (deleteOriginal) {
+                    await FileService.deletePermanently(item.path);
+                  }
+                  controller.clearSelection();
+                  await controller.refreshAllLocalTabs();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(isLocked
+                            ? 'تم فك التشفير: ${p.basename(out)}'
+                            : 'تم التشفير بنجاح: ${p.basename(out)}'),
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('خطأ: $e')),
+                    );
+                  }
+                }
+              },
+              child: Text(isLocked ? 'فك التشفير' : 'تشفير'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Quick Copy To / Move To Destination Picker (Image 5)
+  static Future<void> showCopyMoveToDialog(
+    BuildContext context,
+    FileManagerController controller,
+    List<String> paths, {
+    required bool isMove,
+  }) async {
+    final destinations = <String>{
+      controller.rootPath,
+      p.join(controller.rootPath, 'Download'),
+      p.join(controller.rootPath, 'Documents'),
+      p.join(controller.rootPath, 'DCIM'),
+      p.join(controller.rootPath, 'Pictures'),
+      ...controller.favorites,
+    }.where((d) => Directory(d).existsSync()).toList();
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isMove ? 'نقل إلى...' : 'نسخ إلى...'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: destinations.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
+            itemBuilder: (_, idx) {
+              final dir = destinations[idx];
+              return ListTile(
+                dense: true,
+                leading: const Icon(Icons.folder_rounded,
+                    color: Color(0xFF4C9AFF)),
+                title: Text(
+                  dir == controller.rootPath
+                      ? 'التخزين الداخلي'
+                      : p.basename(dir),
+                ),
+                subtitle: Text(dir,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11)),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await FileService.copyOrMove(paths, dir, isMove: isMove);
+                  controller.clearSelection();
+                  await controller.refreshAllLocalTabs();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(isMove
+                            ? 'تم النقل إلى ${p.basename(dir)}'
+                            : 'تم النسخ إلى ${p.basename(dir)}'),
+                      ),
+                    );
+                  }
+                },
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+        ],
       ),
     );
   }
@@ -217,7 +599,7 @@ class FileDialogs {
               try {
                 await FileService.compressToZip(paths, outPath);
                 controller.clearSelection();
-                await controller.refreshCurrentDir();
+                await controller.refreshAllLocalTabs();
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text('تم إنشاء الأرشيف: $name')),
@@ -243,6 +625,7 @@ class FileDialogs {
     FileItem item,
   ) async {
     int? computedSize = item.isDirectory ? null : item.size;
+    String? signature;
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -252,6 +635,12 @@ class FileDialogs {
               if (ctx.mounted) setState(() => computedSize = val);
             });
           }
+          if (!item.isDirectory && signature == null) {
+            signature = '...';
+            PowerToolsService.computeFileSignature(item.path).then((val) {
+              if (ctx.mounted) setState(() => signature = val);
+            });
+          }
           return AlertDialog(
             title: const Text('خصائص'),
             content: Column(
@@ -259,7 +648,14 @@ class FileDialogs {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _propRow('الاسم', item.name),
-                _propRow('النوع', item.isDirectory ? 'مجلد' : (item.extension.isEmpty ? 'ملف' : item.extension.toUpperCase())),
+                _propRow(
+                  'النوع',
+                  item.isDirectory
+                      ? 'مجلد'
+                      : (item.extension.isEmpty
+                          ? 'ملف'
+                          : item.extension.toUpperCase()),
+                ),
                 _propRow(
                   'الحجم',
                   computedSize == null
@@ -268,6 +664,8 @@ class FileDialogs {
                 ),
                 _propRow('التعديل', FormatUtils.formatDate(item.modified)),
                 _propRow('المسار', item.path),
+                if (!item.isDirectory && signature != null)
+                  _propRow('البصمة', signature!),
               ],
             ),
             actions: [
@@ -298,7 +696,7 @@ class FileDialogs {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 65,
+            width: 78,
             child: Text(
               '$label:',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
@@ -306,7 +704,7 @@ class FileDialogs {
           ),
           Expanded(
             child: SelectableText(
-              value,
+              FormatUtils.toEnglishDigits(value),
               style: const TextStyle(fontSize: 13),
             ),
           ),
@@ -349,7 +747,8 @@ class FileDialogs {
                     decoration: BoxDecoration(
                       color: Colors.green.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: Colors.green.withValues(alpha: 0.4)),
+                      border: Border.all(
+                          color: Colors.green.withValues(alpha: 0.4)),
                     ),
                     child: Column(
                       children: [

@@ -1,6 +1,7 @@
 package com.zaid.filemanager
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -16,6 +17,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -41,15 +43,31 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.zaid.filemanager/native"
     private val STORAGE_PERM_CODE = 1001
-    private val thumbExecutor = Executors.newFixedThreadPool(3)
+    private val SAF_REQUEST_CODE = 1002
+    private val thumbExecutor = Executors.newFixedThreadPool(4)
     private var mediaPlayer: MediaPlayer? = null
     private var currentAudioPath: String? = null
     private var audioCompleted: Boolean = false
+    private var pendingSafResult: MethodChannel.Result? = null
+
+    private val knownFolderPackages = mapOf(
+        "mt2" to "bin.mt.plus",
+        "pixellab" to "com.imaginstudio.imagetools.pixellab",
+        "whatsapp" to "com.whatsapp",
+        "whatsapp business" to "com.whatsapp.w4b",
+        "telegram" to "org.telegram.messenger",
+        "adm" to "com.dv.adm",
+        "snaptube" to "com.snaptube.premium",
+        "sketchware" to "com.besome.sketch",
+        "zapya" to "com.dewmobile.kuaiya.play",
+        "shareit" to "com.lenovo.anyshare.gps",
+        "epson iprint" to "epson.print",
+        "antigravity" to "com.agy"
+    )
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        // Register native hardware-accelerated VideoView PlatformView
         flutterEngine.platformViewsController.registry.registerViewFactory(
             "com.zaid.filemanager/video_view",
             NativeVideoViewFactory(flutterEngine.dartExecutor.binaryMessenger)
@@ -147,14 +165,49 @@ class MainActivity : FlutterActivity() {
                         runOnUiThread { result.success(iconPath) }
                     }
                 }
-                // --- Built-in Audio Player (Android MediaPlayer) ---
-                "audioPlay" -> {
+                "getApkDetails" -> {
                     val path = call.argument<String>("path")
                     if (path == null) {
-                        result.success(false)
+                        result.success(null)
                         return@setMethodCallHandler
                     }
-                    result.success(playAudio(path))
+                    thumbExecutor.execute {
+                        val details = getApkDetails(path)
+                        runOnUiThread { result.success(details) }
+                    }
+                }
+                "getFolderAppIcon" -> {
+                    val folderName = call.argument<String>("folderName")
+                    if (folderName == null) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    thumbExecutor.execute {
+                        val iconPath = getOrCreateFolderAppIcon(folderName)
+                        runOnUiThread { result.success(iconPath) }
+                    }
+                }
+                // --- SAF Support for Android/data & Android/obb ---
+                "hasSafAccess" -> {
+                    val targetPath = call.argument<String>("path") ?: ""
+                    result.success(findPersistedSafUri(targetPath) != null)
+                }
+                "requestSafAccess" -> {
+                    val targetPath = call.argument<String>("path") ?: "/storage/emulated/0/Android/data"
+                    pendingSafResult = result
+                    requestSafDirectory(targetPath)
+                }
+                "listSafDirectory" -> {
+                    val targetPath = call.argument<String>("path") ?: ""
+                    thumbExecutor.execute {
+                        val list = listSafDirectory(targetPath)
+                        runOnUiThread { result.success(list) }
+                    }
+                }
+                // --- Built-in Audio Player ---
+                "audioPlay" -> {
+                    val path = call.argument<String>("path")
+                    result.success(if (path != null) playAudio(path) else false)
                 }
                 "audioPause" -> {
                     try {
@@ -227,6 +280,179 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SAF_REQUEST_CODE) {
+            val uri = data?.data
+            if (resultCode == Activity.RESULT_OK && uri != null) {
+                try {
+                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    contentResolver.takePersistableUriPermission(uri, flags)
+                    pendingSafResult?.success(true)
+                } catch (_: Exception) {
+                    pendingSafResult?.success(false)
+                }
+            } else {
+                pendingSafResult?.success(false)
+            }
+            pendingSafResult = null
+        }
+    }
+
+    private fun relativeExternalPath(path: String): String {
+        val root = Environment.getExternalStorageDirectory().absolutePath
+        return path.removePrefix(root).trimStart('/')
+    }
+
+    private fun findPersistedSafUri(targetPath: String): Uri? {
+        val rel = relativeExternalPath(targetPath)
+        for (perm in contentResolver.persistedUriPermissions) {
+            if (!perm.isReadPermission) continue
+            val treeId = try {
+                DocumentsContract.getTreeDocumentId(perm.uri)
+            } catch (_: Exception) {
+                continue
+            }
+            val treeRel = treeId.substringAfter("primary:", "")
+            if (rel == treeRel || rel.startsWith("$treeRel/")) {
+                return perm.uri
+            }
+        }
+        return null
+    }
+
+    private fun requestSafDirectory(targetPath: String) {
+        val rel = relativeExternalPath(targetPath)
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val docUri = DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents",
+                    "primary:$rel"
+                )
+                putExtra(DocumentsContract.EXTRA_INITIAL_URI, docUri)
+            }
+        }
+        try {
+            startActivityForResult(intent, SAF_REQUEST_CODE)
+        } catch (_: Exception) {
+            pendingSafResult?.success(false)
+            pendingSafResult = null
+        }
+    }
+
+    private fun listSafDirectory(targetPath: String): List<Map<String, Any>> {
+        val treeUri = findPersistedSafUri(targetPath) ?: return emptyList()
+        val rel = relativeExternalPath(targetPath)
+        val docId = "primary:$rel"
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+        val results = ArrayList<Map<String, Any>>()
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        )
+        try {
+            contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+
+                while (cursor.moveToNext()) {
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: continue else continue
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) ?: "" else ""
+                    val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR
+                    val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                    val modified = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else System.currentTimeMillis()
+                    results.add(
+                        mapOf(
+                            "name" to name,
+                            "path" to "$targetPath/$name",
+                            "isDirectory" to isDir,
+                            "size" to size,
+                            "modifiedMs" to modified
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+        return results
+    }
+
+    private fun getOrCreateFolderAppIcon(folderName: String): String? {
+        val pkgName = when {
+            folderName.contains(".") && !folderName.startsWith(".") -> folderName
+            else -> knownFolderPackages[folderName.lowercase()]
+        } ?: return null
+
+        return try {
+            val key = "pkg_${pkgName.hashCode()}.png"
+            val outFile = File(thumbsDir(), key)
+            if (outFile.exists() && outFile.length() > 0) return outFile.absolutePath
+
+            val drawable = packageManager.getApplicationIcon(pkgName)
+            val bmp = drawableToBitmap(drawable, 96)
+            FileOutputStream(outFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 92, fos)
+            }
+            bmp.recycle()
+            outFile.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun getApkDetails(apkPath: String): Map<String, Any?>? {
+        return try {
+            val file = File(apkPath)
+            if (!file.exists()) return null
+            val pm = packageManager
+            val pkgInfo = pm.getPackageArchiveInfo(apkPath, 0) ?: return null
+            val appInfo = pkgInfo.applicationInfo ?: return null
+            appInfo.sourceDir = apkPath
+            appInfo.publicSourceDir = apkPath
+            val appName = pm.getApplicationLabel(appInfo)?.toString() ?: file.nameWithoutExtension
+            val pkgName = pkgInfo.packageName ?: ""
+            val verName = pkgInfo.versionName ?: "1.0"
+            val verCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkgInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                pkgInfo.versionCode.toLong()
+            }
+            var installedVer = ""
+            try {
+                val installed = pm.getPackageInfo(pkgName, 0)
+                val ivCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    installed.longVersionCode
+                } else {
+                    @Suppress("DEPRECATION")
+                    installed.versionCode.toLong()
+                }
+                installedVer = "${installed.versionName ?: ""} ($ivCode)"
+            } catch (_: Exception) {}
+            val iconPath = getOrCreateApkIcon(apkPath)
+            mapOf(
+                "appName" to appName,
+                "packageName" to pkgName,
+                "versionName" to verName,
+                "versionCode" to verCode,
+                "installedVersion" to installedVer,
+                "sizeBytes" to file.length(),
+                "iconPath" to iconPath
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     override fun onDestroy() {
         stopAudio()
         super.onDestroy()
@@ -238,9 +464,7 @@ class MainActivity : FlutterActivity() {
             audioCompleted = false
             val mp = MediaPlayer()
             mp.setDataSource(path)
-            mp.setOnCompletionListener {
-                audioCompleted = true
-            }
+            mp.setOnCompletionListener { audioCompleted = true }
             mp.prepare()
             mp.start()
             mediaPlayer = mp
@@ -252,12 +476,8 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun stopAudio() {
-        try {
-            mediaPlayer?.stop()
-        } catch (_: Exception) {}
-        try {
-            mediaPlayer?.release()
-        } catch (_: Exception) {}
+        try { mediaPlayer?.stop() } catch (_: Exception) {}
+        try { mediaPlayer?.release() } catch (_: Exception) {}
         mediaPlayer = null
         currentAudioPath = null
         audioCompleted = false
@@ -507,12 +727,8 @@ class NativeVideoPlatformView(
             completed = false
             videoView.start()
         }
-        videoView.setOnCompletionListener {
-            completed = true
-        }
-        videoView.setOnErrorListener { _, _, _ ->
-            true
-        }
+        videoView.setOnCompletionListener { completed = true }
+        videoView.setOnErrorListener { _, _, _ -> true }
 
         if (initialPath.isNotEmpty()) {
             videoView.setVideoPath(initialPath)
@@ -561,8 +777,6 @@ class NativeVideoPlatformView(
 
     override fun dispose() {
         channel.setMethodCallHandler(null)
-        try {
-            videoView.stopPlayback()
-        } catch (_: Exception) {}
+        try { videoView.stopPlayback() } catch (_: Exception) {}
     }
 }

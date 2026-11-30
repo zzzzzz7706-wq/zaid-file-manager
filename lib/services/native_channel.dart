@@ -172,4 +172,80 @@ class NativeChannel {
       return const {};
     }
   }
+
+  static Future<String?> getFolderAppIcon(String folderName) async {
+    final key = 'folder_app_$folderName';
+    if (_thumbCache.containsKey(key)) return _thumbCache[key];
+    try {
+      final res = await _channel.invokeMethod<String>(
+        'getFolderAppIcon',
+        {'folderName': folderName},
+      );
+      _thumbCache[key] = res;
+      return res;
+    } catch (_) {
+      _thumbCache[key] = null;
+      return null;
+    }
+  }
+
+  static String? getCachedFolderAppIcon(String folderName) =>
+      _thumbCache['folder_app_$folderName'];
+
+  static Future<Map<String, dynamic>?> getApkDetails(String path) async {
+    try {
+      return await _channel
+          .invokeMapMethod<String, dynamic>('getApkDetails', {'path': path});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> hasSafAccess(String path) async {
+    try {
+      return await _channel
+              .invokeMethod<bool>('hasSafAccess', {'path': path}) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> requestSafAccess(String path) async {
+    try {
+      return await _channel
+              .invokeMethod<bool>('requestSafAccess', {'path': path}) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<FileItem>> listSafDirectory(String path) async {
+    try {
+      final raw = await _channel
+          .invokeListMethod<dynamic>('listSafDirectory', {'path': path});
+      if (raw == null) return [];
+      return raw.map((e) {
+        final m = Map<String, dynamic>.from(e as Map);
+        final name = m['name'] as String? ?? '';
+        final isDir = m['isDirectory'] as bool? ?? false;
+        final ext = isDir || !name.contains('.')
+            ? ''
+            : name.split('.').last.toLowerCase();
+        return FileItem(
+          path: m['path'] as String? ?? '$path/$name',
+          name: name,
+          isDirectory: isDir,
+          size: (m['size'] as num?)?.toInt() ?? 0,
+          modified: DateTime.fromMillisecondsSinceEpoch(
+            (m['modifiedMs'] as num?)?.toInt() ?? 0,
+          ),
+          extension: ext,
+        );
+      }).toList();
+    } catch (_) {
+      return [];
+    }
+  }
 }
