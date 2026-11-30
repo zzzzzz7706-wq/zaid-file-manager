@@ -174,7 +174,7 @@ class SettingsScreen extends StatelessWidget {
                       leading: Icon(Icons.code_rounded),
                       title: Text('تطوير زيد الريمي'),
                       subtitle:
-                          Text('الإصدار 1.1.0 — بخط المهند وبدون إعلانات'),
+                          Text('الإصدار 1.3.0 — بخط القاهرة وبدون إعلانات'),
                     ),
                   ],
                 ),
