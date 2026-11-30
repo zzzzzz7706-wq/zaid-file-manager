@@ -1,0 +1,442 @@
+import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import '../models/file_item.dart';
+import '../state/file_manager_controller.dart';
+
+class HomeDashboard extends StatelessWidget {
+  final FileManagerController controller;
+  final void Function(FileCategory category) onOpenCategory;
+  final VoidCallback onOpenAnalyzer;
+  final VoidCallback onOpenRecycleBin;
+  final VoidCallback onOpenTextEditor;
+  final VoidCallback onOpenWifiServer;
+  final VoidCallback onOpenSettings;
+  final VoidCallback onOpenHistory;
+
+  const HomeDashboard({
+    super.key,
+    required this.controller,
+    required this.onOpenCategory,
+    required this.onOpenAnalyzer,
+    required this.onOpenRecycleBin,
+    required this.onOpenTextEditor,
+    required this.onOpenWifiServer,
+    required this.onOpenSettings,
+    required this.onOpenHistory,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final storage = controller.storageInfo;
+    final pct = storage.usedPercent;
+    final pctInt = storage.usedPercentInt;
+    final ringColor = pct > 0.85
+        ? const Color(0xFFFF5722)
+        : pct > 0.7
+            ? const Color(0xFFFF9800)
+            : Theme.of(context).colorScheme.primary;
+
+    return RefreshIndicator(
+      onRefresh: () => controller.refreshPermissionAndStorage(),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 14, 12, 24),
+        children: [
+          // Permission banner if not granted
+          if (!controller.hasPermission)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Card(
+                color: Colors.amber.withValues(alpha: 0.16),
+                child: ListTile(
+                  leading: const Icon(Icons.folder_off_rounded,
+                      color: Colors.orange),
+                  title: const Text(
+                    'يلزم إذن الوصول لجميع الملفات',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                  subtitle: const Text(
+                    'اضغط هنا لتفعيل الإذن وتصفح جميع ملفات الجهاز',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  trailing: FilledButton(
+                    onPressed: () => controller.requestPermission(),
+                    child: const Text('تفعيل'),
+                  ),
+                ),
+              ),
+            ),
+
+          // Row 1: 5 ES-style Media Category Circles
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _mediaCircle(
+                  label: 'صور',
+                  icon: Icons.photo_rounded,
+                  color: const Color(0xFFFFC107),
+                  onTap: () => onOpenCategory(FileCategory.images),
+                ),
+                _mediaCircle(
+                  label: 'أفلام',
+                  icon: Icons.videocam_rounded,
+                  color: const Color(0xFFBA68C8),
+                  onTap: () => onOpenCategory(FileCategory.videos),
+                ),
+                _mediaCircle(
+                  label: 'مستندات',
+                  icon: Icons.description_rounded,
+                  color: const Color(0xFF2196F3),
+                  onTap: () => onOpenCategory(FileCategory.documents),
+                ),
+                _mediaCircle(
+                  label: 'موسيقى',
+                  icon: Icons.music_note_rounded,
+                  color: const Color(0xFFFF5277),
+                  onTap: () => onOpenCategory(FileCategory.music),
+                ),
+                _mediaCircle(
+                  label: 'تطبيقات',
+                  icon: Icons.android_rounded,
+                  color: const Color(0xFF26C6DA),
+                  onTap: () => onOpenCategory(FileCategory.apps),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          // Row 2: Internal Storage Ring Card + Storage Analyzer/Cleaner Card
+          Row(
+            children: [
+              Expanded(
+                child: Card(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => controller.openLocalPath(controller.rootPath),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 14),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 46,
+                            height: 46,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                CircularProgressIndicator(
+                                  value: pct,
+                                  strokeWidth: 4.5,
+                                  backgroundColor:
+                                      Colors.grey.withValues(alpha: 0.2),
+                                  color: ringColor,
+                                ),
+                                Text(
+                                  '$pctInt%',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: ringColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'التخزين الداخلي',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  '${FormatUtils.formatSize(storage.usedBytes)} / ${FormatUtils.formatSize(storage.totalBytes)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Colors.grey),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Card(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: onOpenAnalyzer,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 14),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF3385FF)
+                                  .withValues(alpha: 0.12),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.pie_chart_rounded,
+                              color: Color(0xFF3385FF),
+                              size: 24,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  pct > 0.85
+                                      ? 'المساحة ممتلئة'
+                                      : 'محلل المساحة',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 3),
+                                const Text(
+                                  'لتنظيف المزيد من الملفات',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: 11, color: Colors.grey),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          // Row 3 & 4: 10 Quick Tools Card (exact ES 5x2 layout)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+              child: GridView.count(
+                crossAxisCount: 5,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 14,
+                crossAxisSpacing: 4,
+                childAspectRatio: 0.85,
+                children: [
+                  _toolItem(
+                    label: 'منظف',
+                    icon: Icons.cleaning_services_rounded,
+                    color: const Color(0xFF00BFA5),
+                    onTap: onOpenAnalyzer,
+                  ),
+                  _toolItem(
+                    label: 'التنزيلات',
+                    icon: Icons.download_rounded,
+                    color: const Color(0xFF42A5F5),
+                    onTap: () => controller
+                        .openLocalPath(p.join(controller.rootPath, 'Download')),
+                  ),
+                  _toolItem(
+                    label: 'مضغوطة',
+                    icon: Icons.folder_zip_rounded,
+                    color: const Color(0xFF8D6E63),
+                    onTap: () => onOpenCategory(FileCategory.archives),
+                  ),
+                  _toolItem(
+                    label: 'المرسل',
+                    icon: Icons.wifi_tethering_rounded,
+                    color: const Color(0xFFFFB300),
+                    onTap: onOpenWifiServer,
+                  ),
+                  _toolItem(
+                    label: 'محرر النص',
+                    icon: Icons.edit_note_rounded,
+                    color: const Color(0xFF3949AB),
+                    onTap: onOpenTextEditor,
+                  ),
+                  _toolItem(
+                    label: 'الشبكة',
+                    icon: Icons.public_rounded,
+                    color: const Color(0xFF00ACC1),
+                    onTap: onOpenWifiServer,
+                  ),
+                  _toolItem(
+                    label: 'المحذوفات',
+                    icon: Icons.delete_outline_rounded,
+                    color: const Color(0xFF7E57C2),
+                    onTap: onOpenRecycleBin,
+                  ),
+                  _toolItem(
+                    label: 'ملفات كبيرة',
+                    icon: Icons.sd_storage_rounded,
+                    color: const Color(0xFFFF7043),
+                    onTap: () => onOpenCategory(FileCategory.largeFiles),
+                  ),
+                  _toolItem(
+                    label: 'الكاميرا',
+                    icon: Icons.camera_alt_rounded,
+                    color: const Color(0xFFEC407A),
+                    onTap: () => controller
+                        .openLocalPath(p.join(controller.rootPath, 'DCIM')),
+                  ),
+                  _toolItem(
+                    label: 'الإعدادات',
+                    icon: Icons.tune_rounded,
+                    color: const Color(0xFF546E7A),
+                    onTap: onOpenSettings,
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
+
+          // Recent Files Card (exact ES bottom pill cards)
+          Card(
+            child: ListTile(
+              title: const Text(
+                'الملفات التي تم تنزيلها مؤخراً',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              trailing: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.visibility_rounded, size: 19, color: Colors.grey),
+                  SizedBox(width: 8),
+                  Icon(Icons.chevron_right_rounded, color: Colors.grey),
+                ],
+              ),
+              onTap: () => onOpenCategory(FileCategory.recent),
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          // History Card
+          Card(
+            child: ListTile(
+              title: const Text(
+                'المحفوظات',
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: controller.existingHistory.isNotEmpty
+                  ? Text('${controller.existingHistory.length} ملف مفتوح مؤخراً',
+                      style: const TextStyle(fontSize: 11.5))
+                  : null,
+              trailing: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.history_rounded, size: 19, color: Colors.grey),
+                  SizedBox(width: 8),
+                  Icon(Icons.chevron_right_rounded, color: Colors.grey),
+                ],
+              ),
+              onTap: onOpenHistory,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _mediaCircle({
+    required String label,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: Column(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: color.withValues(alpha: 0.3),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Icon(icon, color: Colors.white, size: 25),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _toolItem({
+    required String label,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: color, size: 22),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
+}
