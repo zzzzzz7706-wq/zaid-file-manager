@@ -37,14 +37,13 @@ jobs:
       - name: Ensure Gradle Wrapper
         run: |
           if [ ! -f android/gradlew ]; then
-            mkdir -p /tmp/gw_gen
-            (cd /tmp/gw_gen && gradle wrapper --gradle-version 8.9)
-            cp /tmp/gw_gen/gradlew android/gradlew
-            cp /tmp/gw_gen/gradlew.bat android/gradlew.bat
+            flutter create --platforms=android /tmp/gw_gen
+            [ -f /tmp/gw_gen/android/gradlew ] && cp /tmp/gw_gen/android/gradlew android/gradlew || true
+            [ -f /tmp/gw_gen/android/gradlew.bat ] && cp /tmp/gw_gen/android/gradlew.bat android/gradlew.bat || true
             mkdir -p android/gradle/wrapper
-            cp /tmp/gw_gen/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/gradle-wrapper.jar
+            [ -f /tmp/gw_gen/android/gradle/wrapper/gradle-wrapper.jar ] && cp /tmp/gw_gen/android/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/gradle-wrapper.jar || true
           fi
-          chmod +x android/gradlew
+          [ -f android/gradlew ] && chmod +x android/gradlew || true
 
       - name: Build Split Release APKs (Small Size)
         run: flutter build apk --release --split-per-abi
