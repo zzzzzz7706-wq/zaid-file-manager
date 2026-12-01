@@ -5,6 +5,7 @@ import '../state/file_manager_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/file_dialogs.dart';
 import '../widgets/file_icon_widget.dart';
+import '../widgets/open_with_dialog.dart';
 import '../widgets/theme_background.dart';
 import 'archive_viewer_screen.dart';
 import 'image_viewer_screen.dart';
@@ -72,24 +73,72 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     super.dispose();
   }
 
-  Future<void> _onItemTap(BuildContext context, FileItem item) async {
-    if (c.isSelectionMode) {
-      c.toggleSelect(item.path);
-      return;
-    }
-
-    if (item.isDirectory) {
-      if (_scrollController.hasClients) {
-        _scrollOffsets[widget.tab.path] = _scrollController.offset;
-      }
-      await c.openLocalPath(item.path);
-      return;
-    }
-
-    c.recordHistory(item.path);
-    final dirItems = c.itemsForTab(widget.tab);
-
+  List<AppHandlerOption> _builtInHandlersFor(FileItem item) {
+    final list = <AppHandlerOption>[];
     if (item.isImage) {
+      list.add(const AppHandlerOption(
+        key: 'builtin:image',
+        label: 'عارض الصور المدمج',
+        icon: Icons.photo_rounded,
+        iconColor: Color(0xFFFFB300),
+      ));
+    }
+    if (item.isVideo) {
+      list.add(const AppHandlerOption(
+        key: 'builtin:video',
+        label: 'مشغل الفيديو المدمج',
+        icon: Icons.play_circle_fill_rounded,
+        iconColor: Color(0xFF9C27B0),
+      ));
+    }
+    if (item.isAudio) {
+      list.add(const AppHandlerOption(
+        key: 'builtin:audio',
+        label: 'مشغل الموسيقى المدمج',
+        icon: Icons.music_note_rounded,
+        iconColor: Color(0xFFE91E63),
+      ));
+    }
+    if (item.isApk) {
+      list.add(const AppHandlerOption(
+        key: 'builtin:apk',
+        label: 'خصائص ومثبت APK',
+        icon: Icons.android_rounded,
+        iconColor: Color(0xFF00BFA5),
+      ));
+      list.add(const AppHandlerOption(
+        key: 'builtin:archive',
+        label: 'استعراض محتوى APK',
+        icon: Icons.folder_zip_rounded,
+        iconColor: Color(0xFF795548),
+      ));
+    }
+    if (item.isArchive) {
+      list.add(const AppHandlerOption(
+        key: 'builtin:archive',
+        label: 'مستعرض الملفات المضغوطة',
+        icon: Icons.folder_zip_rounded,
+        iconColor: Color(0xFF795548),
+      ));
+    }
+    if (item.isTextEditable) {
+      list.add(const AppHandlerOption(
+        key: 'builtin:text',
+        label: 'محرر النص المدمج',
+        icon: Icons.edit_note_rounded,
+        iconColor: Color(0xFF1E88E5),
+      ));
+    }
+    return list;
+  }
+
+  Future<void> _executeHandler(
+    BuildContext context,
+    FileItem item,
+    String handlerKey,
+  ) async {
+    final dirItems = c.itemsForTab(widget.tab);
+    if (handlerKey == 'builtin:image') {
       final images = dirItems
           .where((e) => !e.isDirectory && e.isImage)
           .map((e) => e.path)
@@ -106,7 +155,9 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
           ),
         );
       }
-    } else if (item.isAudio) {
+      return;
+    }
+    if (handlerKey == 'builtin:audio') {
       final audios = dirItems
           .where((e) => !e.isDirectory && e.isAudio)
           .map((e) => e.path)
@@ -123,7 +174,9 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
           ),
         );
       }
-    } else if (item.isVideo) {
+      return;
+    }
+    if (handlerKey == 'builtin:video') {
       final videos = dirItems
           .where((e) => !e.isDirectory && e.isVideo)
           .map((e) => e.path)
@@ -140,15 +193,15 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
           ),
         );
       }
-    } else if (item.isApk) {
+      return;
+    }
+    if (handlerKey == 'builtin:apk') {
       if (context.mounted) {
         await FileDialogs.showApkDetailsDialog(context, item);
       }
-    } else if (item.extension == 'zlock') {
-      if (context.mounted) {
-        await FileDialogs.showEncryptDecryptDialog(context, c, item);
-      }
-    } else if (item.isArchive) {
+      return;
+    }
+    if (handlerKey == 'builtin:archive') {
       if (context.mounted) {
         final extracted = await Navigator.push<bool>(
           context,
@@ -157,10 +210,12 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
           ),
         );
         if (extracted == true) {
-          await c.refreshCurrentDir();
+          await c.refreshAllLocalTabs();
         }
       }
-    } else if (item.isTextEditable) {
+      return;
+    }
+    if (handlerKey == 'builtin:text') {
       if (context.mounted) {
         await Navigator.push(
           context,
@@ -171,16 +226,68 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
             ),
           ),
         );
-        await c.refreshCurrentDir();
+        await c.refreshAllLocalTabs();
       }
-    } else {
-      final ok = await NativeChannel.openFile(item.path);
-      if (!ok && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('لا يوجد تطبيق مناسب لفتح هذا الملف')),
+      return;
+    }
+    if (handlerKey.startsWith('ext:')) {
+      final parts = handlerKey.substring(4).split('/');
+      if (parts.length == 2) {
+        await NativeChannel.openFileWithApp(
+          path: item.path,
+          packageName: parts[0],
+          activityName: parts[1],
         );
+        return;
       }
     }
+    await NativeChannel.openFile(item.path);
+  }
+
+  Future<void> _openWithChooser(BuildContext context, FileItem item) async {
+    final builtIns = _builtInHandlersFor(item);
+    final res = await OpenWithDialog.show(
+      context,
+      item: item,
+      builtInOptions: builtIns,
+    );
+    if (res == null || !context.mounted) return;
+    if (res.always && item.extension.isNotEmpty) {
+      await c.setDefaultAppForExt(item.extension, res.option.key);
+    }
+    await _executeHandler(context, item, res.option.key);
+  }
+
+  Future<void> _onItemTap(BuildContext context, FileItem item) async {
+    if (c.isSelectionMode) {
+      c.toggleSelect(item.path);
+      return;
+    }
+
+    if (item.isDirectory) {
+      if (_scrollController.hasClients) {
+        _scrollOffsets[widget.tab.path] = _scrollController.offset;
+      }
+      await c.openLocalPath(item.path);
+      return;
+    }
+
+    c.recordHistory(item.path);
+
+    if (item.extension == 'zlock') {
+      if (context.mounted) {
+        await FileDialogs.showEncryptDecryptDialog(context, c, item);
+      }
+      return;
+    }
+
+    final savedHandler = c.defaultAppForExt(item.extension);
+    if (savedHandler != null) {
+      await _executeHandler(context, item, savedHandler);
+      return;
+    }
+
+    await _openWithChooser(context, item);
   }
 
   void _showFloatingToast(BuildContext context, String message) {
@@ -888,7 +995,12 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                   ],
                 ),
                 onSelected: (val) async {
-                  if (val == 'share') {
+                  if (val == 'open_with' &&
+                      singleItem != null &&
+                      !singleItem.isDirectory) {
+                    c.clearSelection();
+                    await _openWithChooser(context, singleItem);
+                  } else if (val == 'share') {
                     await NativeChannel.shareFiles(selectedList);
                     c.clearSelection();
                   } else if (val == 'copy_to') {
@@ -942,6 +1054,16 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                   }
                 },
                 itemBuilder: (_) => [
+                  if (singleItem != null && !singleItem.isDirectory)
+                    const PopupMenuItem(
+                      value: 'open_with',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.open_in_new_rounded, size: 20),
+                        title: Text('فتح بواسطة...'),
+                      ),
+                    ),
                   const PopupMenuItem(
                     value: 'share',
                     child: ListTile(

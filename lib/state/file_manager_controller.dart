@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
@@ -10,9 +11,48 @@ import '../services/recycle_service.dart';
 import '../services/wifi_server_service.dart';
 import '../theme/app_theme.dart';
 
+class FileOpProgress {
+  final String op;
+  final String currentFile;
+  final int doneBytes;
+  final int totalBytes;
+  final int doneItems;
+  final int totalItems;
+  final int percent;
+  final bool isDone;
+  final bool cancelled;
+
+  const FileOpProgress({
+    required this.op,
+    required this.currentFile,
+    required this.doneBytes,
+    required this.totalBytes,
+    required this.doneItems,
+    required this.totalItems,
+    required this.percent,
+    required this.isDone,
+    required this.cancelled,
+  });
+
+  String get title {
+    switch (op) {
+      case 'move':
+        return 'جاري نقل الملفات...';
+      case 'delete':
+        return 'جاري حذف الملفات...';
+      default:
+        return 'جاري نسخ الملفات...';
+    }
+  }
+}
+
 class FileManagerController extends ChangeNotifier {
   SharedPreferences? _prefs;
   final WifiServerService wifiServer = WifiServerService();
+  StreamSubscription<Map<String, dynamic>>? _opSub;
+
+  FileOpProgress? activeOp;
+  bool opMinimized = false;
 
   bool hasPermission = false;
   StorageInfo storageInfo = StorageInfo.empty;
@@ -101,7 +141,68 @@ class FileManagerController extends ChangeNotifier {
     pinnedPaths = _prefs!.getStringList('pinnedPaths') ?? [];
     history = _prefs!.getStringList('history') ?? [];
 
+    _opSub = NativeChannel.operationProgressStream.listen((data) {
+      final isDone = data['isDone'] as bool? ?? false;
+      if (isDone) {
+        activeOp = null;
+        opMinimized = false;
+        notifyListeners();
+        refreshAllLocalTabs();
+      } else {
+        activeOp = FileOpProgress(
+          op: data['op'] as String? ?? 'copy',
+          currentFile: data['currentFile'] as String? ?? '',
+          doneBytes: (data['doneBytes'] as num?)?.toInt() ?? 0,
+          totalBytes: (data['totalBytes'] as num?)?.toInt() ?? 0,
+          doneItems: (data['doneItems'] as num?)?.toInt() ?? 0,
+          totalItems: (data['totalItems'] as num?)?.toInt() ?? 1,
+          percent: (data['percent'] as num?)?.toInt() ?? 0,
+          isDone: false,
+          cancelled: data['cancelled'] as bool? ?? false,
+        );
+        notifyListeners();
+      }
+    });
+
     await refreshPermissionAndStorage();
+  }
+
+  void minimizeActiveOp() {
+    opMinimized = true;
+    notifyListeners();
+  }
+
+  void expandActiveOp() {
+    opMinimized = false;
+    notifyListeners();
+  }
+
+  Future<void> cancelActiveOp() async {
+    await NativeChannel.cancelFileOperation();
+  }
+
+  String? defaultAppForExt(String ext) {
+    if (ext.isEmpty) return null;
+    return _prefs?.getString('default_app_${ext.toLowerCase()}');
+  }
+
+  Future<void> setDefaultAppForExt(String ext, String handlerKey) async {
+    if (ext.isEmpty) return;
+    await _prefs?.setString('default_app_${ext.toLowerCase()}', handlerKey);
+  }
+
+  Future<void> clearDefaultApps() async {
+    final keys = _prefs?.getKeys().where((k) => k.startsWith('default_app_')).toList() ?? [];
+    for (final k in keys) {
+      await _prefs?.remove(k);
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _opSub?.cancel();
+    super.dispose();
   }
 
   Future<void> refreshPermissionAndStorage() async {
@@ -507,18 +608,25 @@ class FileManagerController extends ChangeNotifier {
     final isMove = clipboardOp == ClipboardOperation.cut;
     final sources = List<String>.from(clipboardPaths);
     clearClipboard();
-    await FileService.copyOrMove(sources, dest, isMove: isMove);
-    // Refresh all open local tabs so both source and destination update immediately!
-    await refreshAllLocalTabs();
-    return isMove ? 'تم نقل الملفات إلى "$dest" بنجاح' : 'تم نسخ الملفات إلى "$dest" بنجاح';
+    opMinimized = false;
+    await NativeChannel.startFileOperation(
+      op: isMove ? 'move' : 'copy',
+      sources: sources,
+      dest: dest,
+    );
+    return isMove ? 'بدأ النقل في الخلفية...' : 'بدأ النسخ في الخلفية...';
   }
 
   Future<void> moveItemsToFolder(List<String> sources, String targetFolder) async {
     final valid = sources.where((s) => s != targetFolder).toList();
     if (valid.isEmpty) return;
-    await FileService.copyOrMove(valid, targetFolder, isMove: true);
     clearSelection();
-    await refreshAllLocalTabs();
+    opMinimized = false;
+    await NativeChannel.startFileOperation(
+      op: 'move',
+      sources: valid,
+      dest: targetFolder,
+    );
   }
 
   // --- Delete ---
@@ -526,13 +634,16 @@ class FileManagerController extends ChangeNotifier {
     if (paths.isEmpty) return;
     if (useRecycleBin && !forcePermanent) {
       await RecycleService.moveToRecycleBin(rootPath, paths);
+      clearSelection();
+      await refreshAllLocalTabs();
     } else {
-      for (final path in paths) {
-        await FileService.deletePermanently(path);
-      }
+      clearSelection();
+      opMinimized = false;
+      await NativeChannel.startFileOperation(
+        op: 'delete',
+        sources: paths,
+      );
     }
-    clearSelection();
-    await refreshAllLocalTabs();
   }
 
   // --- Favorites & History ---

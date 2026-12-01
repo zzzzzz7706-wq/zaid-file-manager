@@ -30,6 +30,7 @@ import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
@@ -42,8 +43,10 @@ import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.zaid.filemanager/native"
+    private val PROGRESS_CHANNEL = "com.zaid.filemanager/op_progress"
     private val STORAGE_PERM_CODE = 1001
     private val SAF_REQUEST_CODE = 1002
+    private val NOTIF_PERM_CODE = 1003
     private val thumbExecutor = Executors.newFixedThreadPool(4)
     private var mediaPlayer: MediaPlayer? = null
     private var currentAudioPath: String? = null
@@ -73,12 +76,65 @@ class MainActivity : FlutterActivity() {
             NativeVideoViewFactory(flutterEngine.dartExecutor.binaryMessenger)
         )
 
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, PROGRESS_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    FileOperationService.progressListener = { payload ->
+                        events?.success(payload)
+                    }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    FileOperationService.progressListener = null
+                }
+            })
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "hasStoragePermission" -> result.success(hasStoragePermission())
                 "requestStoragePermission" -> {
                     requestStoragePermission()
                     result.success(true)
+                }
+                "startFileOperation" -> {
+                    val op = call.argument<String>("op") ?: "copy"
+                    val sources = call.argument<List<String>>("sources") ?: emptyList()
+                    val dest = call.argument<String>("dest") ?: ""
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                            != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                NOTIF_PERM_CODE
+                            )
+                        }
+                    }
+                    val svcIntent = Intent(this, FileOperationService::class.java).apply {
+                        putExtra(FileOperationService.EXTRA_OP, op)
+                        putStringArrayListExtra(FileOperationService.EXTRA_SOURCES, ArrayList(sources))
+                        putExtra(FileOperationService.EXTRA_DEST, dest)
+                    }
+                    ContextCompat.startForegroundService(this, svcIntent)
+                    result.success(true)
+                }
+                "cancelFileOperation" -> {
+                    FileOperationService.isCancelled.set(true)
+                    result.success(true)
+                }
+                "getAppsForFile" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    thumbExecutor.execute {
+                        val list = getAppsForFile(path)
+                        runOnUiThread { result.success(list) }
+                    }
+                }
+                "openFileWithApp" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    val pkg = call.argument<String>("packageName") ?: ""
+                    val cls = call.argument<String>("activityName") ?: ""
+                    result.success(openFileWithApp(path, pkg, cls))
                 }
                 "getStorageInfo" -> {
                     try {
@@ -642,6 +698,71 @@ class MainActivity : FlutterActivity() {
             true
         } catch (e: Exception) {
             false
+        }
+    }
+
+    private fun getAppsForFile(path: String): List<Map<String, Any>> {
+        val list = ArrayList<Map<String, Any>>()
+        try {
+            val file = File(path)
+            if (!file.exists()) return list
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val mime = getMimeType(file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val pm = packageManager
+            val resolved = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            val seen = HashSet<String>()
+            for (ri in resolved) {
+                val ai = ri.activityInfo ?: continue
+                val key = "${ai.packageName}/${ai.name}"
+                if (ai.packageName == packageName || !seen.add(key)) continue
+                val label = ri.loadLabel(pm)?.toString() ?: ai.packageName
+                var iconPath = ""
+                try {
+                    val iconFile = File(thumbsDir(), "act_${ai.packageName.hashCode()}.png")
+                    if (!iconFile.exists() || iconFile.length() == 0L) {
+                        val d = ri.loadIcon(pm)
+                        val bmp = drawableToBitmap(d, 96)
+                        FileOutputStream(iconFile).use { fos ->
+                            bmp.compress(Bitmap.CompressFormat.PNG, 90, fos)
+                        }
+                        bmp.recycle()
+                    }
+                    iconPath = iconFile.absolutePath
+                } catch (_: Exception) {}
+                list.add(
+                    mapOf(
+                        "label" to label,
+                        "packageName" to ai.packageName,
+                        "activityName" to ai.name,
+                        "iconPath" to iconPath
+                    )
+                )
+            }
+            list.sortBy { (it["label"] as String).lowercase() }
+        } catch (_: Exception) {}
+        return list
+    }
+
+    private fun openFileWithApp(path: String, pkg: String, cls: String): Boolean {
+        return try {
+            val file = File(path)
+            if (!file.exists()) return false
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val mime = getMimeType(file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                setClassName(pkg, cls)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            openFile(path)
         }
     }
 

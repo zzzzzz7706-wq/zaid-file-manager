@@ -170,11 +170,26 @@ class SettingsScreen extends StatelessWidget {
                       },
                     ),
                     const Divider(),
+                    ListTile(
+                      leading: const Icon(Icons.app_settings_alt_rounded),
+                      title: const Text('إعادة تعيين التطبيقات الافتراضية'),
+                      subtitle: const Text('إلغاء اختيارات "دائماً" عند فتح الملفات'),
+                      onTap: () async {
+                        await controller.clearDefaultApps();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text('تم مسح التطبيقات الافتراضية')),
+                          );
+                        }
+                      },
+                    ),
+                    const Divider(),
                     const ListTile(
                       leading: Icon(Icons.code_rounded),
                       title: Text('تطوير زيد الريمي'),
                       subtitle:
-                          Text('الإصدار 1.3.0 — بخط القاهرة وبدون إعلانات'),
+                          Text('الإصدار 1.6.0 — بخط القاهرة وبدون إعلانات'),
                     ),
                   ],
                 ),

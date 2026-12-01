@@ -308,40 +308,194 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             appBar: c.isSelectionMode
                 ? _buildSelectionAppBar(c)
                 : _buildEsAppBar(c),
-            body: PageView.builder(
-              controller: _pageController,
-              physics: const BouncingScrollPhysics(
-                parent: PageScrollPhysics(),
-              ),
-              itemCount: c.tabs.length,
-              onPageChanged: (idx) {
-                c.setActiveTabFromSwipe(idx);
-              },
-              itemBuilder: (context, idx) {
-                final tab = c.tabs[idx];
-                if (tab.kind == TabKind.home) {
-                  return HomeDashboard(
-                    key: ValueKey(tab.id),
-                    controller: c,
-                    onOpenCategory: _openCategory,
-                    onOpenAnalyzer: _openAnalyzer,
-                    onOpenRecycleBin: _openRecycleBin,
-                    onOpenTextEditor: _openTextEditor,
-                    onOpenWifiServer: _openWifiServer,
-                    onOpenSettings: _openSettings,
-                    onOpenHistory: _openHistorySheet,
-                  );
-                }
-                return FileBrowserScreen(
-                  key: ValueKey(tab.id),
-                  controller: c,
-                  tab: tab,
-                );
-              },
+            body: Stack(
+              children: [
+                Column(
+                  children: [
+                    if (c.activeOp != null && c.opMinimized)
+                      _buildMiniProgressBar(context, c),
+                    Expanded(
+                      child: PageView.builder(
+                        controller: _pageController,
+                        physics: const BouncingScrollPhysics(
+                          parent: PageScrollPhysics(),
+                        ),
+                        itemCount: c.tabs.length,
+                        onPageChanged: (idx) {
+                          c.setActiveTabFromSwipe(idx);
+                        },
+                        itemBuilder: (context, idx) {
+                          final tab = c.tabs[idx];
+                          if (tab.kind == TabKind.home) {
+                            return HomeDashboard(
+                              key: ValueKey(tab.id),
+                              controller: c,
+                              onOpenCategory: _openCategory,
+                              onOpenAnalyzer: _openAnalyzer,
+                              onOpenRecycleBin: _openRecycleBin,
+                              onOpenTextEditor: _openTextEditor,
+                              onOpenWifiServer: _openWifiServer,
+                              onOpenSettings: _openSettings,
+                              onOpenHistory: _openHistorySheet,
+                            );
+                          }
+                          return FileBrowserScreen(
+                            key: ValueKey(tab.id),
+                            controller: c,
+                            tab: tab,
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                if (c.activeOp != null && !c.opMinimized)
+                  _buildProgressOverlay(context, c),
+              ],
             ),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildMiniProgressBar(BuildContext context, FileManagerController c) {
+    final op = c.activeOp!;
+    final primary = Theme.of(context).colorScheme.primary;
+    return Material(
+      color: primary.withValues(alpha: 0.14),
+      child: InkWell(
+        onTap: () => c.expandActiveOp(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: primary),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '${op.title} ${op.currentFile}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  Text(
+                    '${op.percent}%',
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                        color: primary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: op.percent / 100.0,
+                  minHeight: 4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProgressOverlay(BuildContext context, FileManagerController c) {
+    final op = c.activeOp!;
+    final primary = Theme.of(context).colorScheme.primary;
+    return Container(
+      color: Colors.black54,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Card(
+        elevation: 8,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    op.title,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    '${op.percent}%',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: primary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: op.percent / 100.0,
+                  minHeight: 8,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                op.currentFile,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'العناصر: ${op.doneItems} / ${op.totalItems}',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                  if (op.totalBytes > 0)
+                    Text(
+                      '${FormatUtils.formatSize(op.doneBytes)} / ${FormatUtils.formatSize(op.totalBytes)}',
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => c.cancelActiveOp(),
+                    child: const Text('إلغاء',
+                        style: TextStyle(color: Colors.redAccent)),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonal(
+                    onPressed: () => c.minimizeActiveOp(),
+                    child: const Text('إخفاء للخلفية'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

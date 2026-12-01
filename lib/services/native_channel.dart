@@ -271,4 +271,71 @@ class NativeChannel {
       return [];
     }
   }
+
+  static const EventChannel _progressChannel =
+      EventChannel('com.zaid.filemanager/op_progress');
+
+  static Stream<Map<String, dynamic>> get operationProgressStream =>
+      _progressChannel
+          .receiveBroadcastStream()
+          .map((e) => Map<String, dynamic>.from(e as Map));
+
+  static Future<bool> startFileOperation({
+    required String op,
+    required List<String> sources,
+    String dest = '',
+  }) async {
+    try {
+      return await _channel.invokeMethod<bool>('startFileOperation', {
+            'op': op,
+            'sources': sources,
+            'dest': dest,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> cancelFileOperation() async {
+    try {
+      await _channel.invokeMethod('cancelFileOperation');
+    } catch (_) {}
+  }
+
+  static Future<List<Map<String, String>>> getAppsForFile(String path) async {
+    try {
+      final raw = await _channel
+          .invokeListMethod<dynamic>('getAppsForFile', {'path': path});
+      if (raw == null) return [];
+      return raw.map((e) {
+        final m = Map<String, dynamic>.from(e as Map);
+        return {
+          'label': m['label']?.toString() ?? '',
+          'packageName': m['packageName']?.toString() ?? '',
+          'activityName': m['activityName']?.toString() ?? '',
+          'iconPath': m['iconPath']?.toString() ?? '',
+        };
+      }).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<bool> openFileWithApp({
+    required String path,
+    required String packageName,
+    required String activityName,
+  }) async {
+    try {
+      return await _channel.invokeMethod<bool>('openFileWithApp', {
+            'path': path,
+            'packageName': packageName,
+            'activityName': activityName,
+          }) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
 }
