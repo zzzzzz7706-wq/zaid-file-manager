@@ -293,6 +293,11 @@ class FileManagerController extends ChangeNotifier {
   }
 
   // --- Directory Loading ---
+  bool _isAndroidDataOrObbRoot(String path) {
+    final norm = path.replaceAll('\\', '/').replaceAll(RegExp(r'/+$'), '');
+    return norm.endsWith('/Android/data') || norm.endsWith('/Android/obb');
+  }
+
   bool _isRestrictedAndroidPath(String path) {
     final norm = path.replaceAll('\\', '/');
     return norm.endsWith('/Android/data') ||
@@ -312,7 +317,11 @@ class FileManagerController extends ChangeNotifier {
       ascending: sortAscending,
     );
 
-    if (items.isEmpty && _isRestrictedAndroidPath(tab.path)) {
+    if (items.isEmpty && _isAndroidDataOrObbRoot(tab.path)) {
+      // Instantly enumerate installed app data folders via PackageManager + File.exists()!
+      items = await NativeChannel.listAndroidDataFolders(tab.path);
+      _safRequiredPaths.remove(tab.path);
+    } else if (items.isEmpty && _isRestrictedAndroidPath(tab.path)) {
       final hasSaf = await NativeChannel.hasSafAccess(tab.path);
       if (hasSaf) {
         _safRequiredPaths.remove(tab.path);

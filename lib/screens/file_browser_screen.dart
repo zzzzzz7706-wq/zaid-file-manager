@@ -29,11 +29,48 @@ class FileBrowserScreen extends StatefulWidget {
 class _FileBrowserScreenState extends State<FileBrowserScreen>
     with AutomaticKeepAliveClientMixin {
   bool _isDragging = false;
+  final ScrollController _scrollController = ScrollController();
+  final Map<String, double> _scrollOffsets = {};
+  String _lastRenderedPath = '';
+  bool _pendingScrollRestore = false;
 
   @override
   bool get wantKeepAlive => true;
 
   FileManagerController get c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastRenderedPath = widget.tab.path;
+    _scrollController.addListener(_recordScrollOffset);
+  }
+
+  void _recordScrollOffset() {
+    if (_scrollController.hasClients && !_pendingScrollRestore) {
+      _scrollOffsets[widget.tab.path] = _scrollController.offset;
+    }
+  }
+
+  void _scheduleScrollRestore(String targetPath) {
+    _pendingScrollRestore = true;
+    final saved = _scrollOffsets[targetPath] ?? 0.0;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_scrollController.hasClients) {
+        final max = _scrollController.position.maxScrollExtent;
+        _scrollController.jumpTo(saved.clamp(0.0, max));
+      }
+      _pendingScrollRestore = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_recordScrollOffset);
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   Future<void> _onItemTap(BuildContext context, FileItem item) async {
     if (c.isSelectionMode) {
@@ -42,6 +79,9 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     }
 
     if (item.isDirectory) {
+      if (_scrollController.hasClients) {
+        _scrollOffsets[widget.tab.path] = _scrollController.offset;
+      }
       await c.openLocalPath(item.path);
       return;
     }
@@ -166,6 +206,11 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     final currentPath = widget.tab.path;
     final items = c.itemsForTab(widget.tab);
     final isLoading = c.isTabLoading(widget.tab);
+
+    if (currentPath != _lastRenderedPath && !isLoading) {
+      _lastRenderedPath = currentPath;
+      _scheduleScrollRestore(currentPath);
+    }
 
     return ThemeBackground(
       preset: c.themePreset,
@@ -453,31 +498,31 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     switch (c.viewMode) {
       case ViewMode.largeIcons:
         return _buildGrid(context, items,
-            crossAxisCount: 3, iconSize: 72, fontSize: 13);
+            crossAxisCount: 3, iconSize: 84, fontSize: 13.5);
       case ViewMode.mediumIcons:
         return _buildGrid(context, items,
-            crossAxisCount: 4, iconSize: 60, fontSize: 11.8);
+            crossAxisCount: 4, iconSize: 70, fontSize: 12);
       case ViewMode.smallIcons:
         return _buildGrid(context, items,
-            crossAxisCount: 5, iconSize: 48, fontSize: 10.5);
+            crossAxisCount: 5, iconSize: 54, fontSize: 10.8);
       case ViewMode.largeList:
         return _buildList(context, items,
-            iconSize: 54, showDetails: false, dense: false);
+            iconSize: 56, showDetails: false, dense: false);
       case ViewMode.mediumList:
         return _buildList(context, items,
-            iconSize: 44, showDetails: false, dense: true);
+            iconSize: 46, showDetails: false, dense: true);
       case ViewMode.smallList:
         return _buildList(context, items,
-            iconSize: 34, showDetails: false, dense: true);
+            iconSize: 36, showDetails: false, dense: true);
       case ViewMode.largeDetails:
         return _buildList(context, items,
-            iconSize: 52, showDetails: true, dense: false);
+            iconSize: 54, showDetails: true, dense: false);
       case ViewMode.mediumDetails:
         return _buildList(context, items,
-            iconSize: 42, showDetails: true, dense: true);
+            iconSize: 44, showDetails: true, dense: true);
       case ViewMode.smallDetails:
         return _buildList(context, items,
-            iconSize: 32, showDetails: true, dense: true);
+            iconSize: 34, showDetails: true, dense: true);
     }
   }
 
@@ -495,16 +540,17 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     final nameColor = isDark ? Colors.white : const Color(0xFF0A0A0A);
 
     return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(6, 8, 6, 28),
+      controller: _scrollController,
+      padding: const EdgeInsets.fromLTRB(6, 6, 6, 28),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
-        mainAxisSpacing: 6,
+        mainAxisSpacing: 4,
         crossAxisSpacing: 4,
         childAspectRatio: crossAxisCount == 3
-            ? 0.78
+            ? 0.80
             : crossAxisCount == 4
-                ? 0.70
-                : 0.66,
+                ? 0.74
+                : 0.68,
       ),
       itemCount: items.length,
       itemBuilder: (context, idx) {
@@ -699,6 +745,7 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     final nameColor = isDark ? Colors.white : const Color(0xFF0A0A0A);
 
     return ListView.separated(
+      controller: _scrollController,
       padding: const EdgeInsets.only(bottom: 28),
       itemCount: items.length,
       separatorBuilder: (_, __) => const Divider(height: 1),

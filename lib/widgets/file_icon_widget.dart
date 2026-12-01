@@ -315,25 +315,24 @@ class _FileIconWidgetState extends State<FileIconWidget> {
     }
 
     final baseColor = widget.folderColor ?? AppTheme.esFolderBlue;
+    final drawColor =
+        item.isHidden ? baseColor.withValues(alpha: 0.45) : baseColor;
     final hasAppIcon = _folderAppIconPath != null &&
         File(_folderAppIconPath!).existsSync();
 
     return Stack(
       alignment: Alignment.center,
       children: [
-        Icon(
-          Icons.folder_rounded,
-          size: size,
-          color: item.isHidden
-              ? baseColor.withValues(alpha: 0.45)
-              : baseColor,
+        CustomPaint(
+          size: Size(size * 0.96, size * 0.84),
+          painter: _EsFolderPainter(color: drawColor),
         ),
         if (hasAppIcon)
           Positioned(
             bottom: size * 0.16,
             child: Container(
-              width: size * 0.44,
-              height: size * 0.44,
+              width: size * 0.46,
+              height: size * 0.46,
               padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
                 color: Colors.white,
@@ -355,10 +354,10 @@ class _FileIconWidgetState extends State<FileIconWidget> {
           )
         else if (overlay != null)
           Positioned(
-            bottom: size * 0.21,
+            bottom: size * 0.22,
             child: Icon(
               overlay,
-              size: size * 0.34,
+              size: size * 0.38,
               color: Colors.white,
             ),
           ),
@@ -407,4 +406,55 @@ class _FileIconWidgetState extends State<FileIconWidget> {
       ),
     );
   }
+}
+
+class _EsFolderPainter extends CustomPainter {
+  final Color color;
+
+  const _EsFolderPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final r = w * 0.09;
+    final tabH = h * 0.16;
+    final tabW = w * 0.42;
+
+    // Back tab (slightly darker shade for ES depth)
+    final hsl = HSLColor.fromColor(color);
+    final backColor = hsl
+        .withLightness((hsl.lightness - 0.08).clamp(0.0, 1.0))
+        .toColor();
+
+    final tabPath = Path()
+      ..moveTo(0, tabH + r)
+      ..lineTo(0, r)
+      ..quadraticBezierTo(0, 0, r, 0)
+      ..lineTo(tabW - r * 0.6, 0)
+      ..quadraticBezierTo(tabW, 0, tabW + r * 0.8, tabH)
+      ..lineTo(w - r, tabH)
+      ..quadraticBezierTo(w, tabH, w, tabH + r)
+      ..lineTo(w, h - r)
+      ..quadraticBezierTo(w, h, w - r, h)
+      ..lineTo(r, h)
+      ..quadraticBezierTo(0, h, 0, h - r)
+      ..close();
+    canvas.drawPath(tabPath, Paint()..color = backColor);
+
+    // Front folder body (vibrant main color)
+    final bodyTop = tabH * 0.85;
+    final bodyRect = RRect.fromLTRBR(
+      0,
+      bodyTop,
+      w,
+      h,
+      Radius.circular(r),
+    );
+    canvas.drawRRect(bodyRect, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _EsFolderPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

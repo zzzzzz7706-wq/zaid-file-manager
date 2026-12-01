@@ -204,6 +204,13 @@ class MainActivity : FlutterActivity() {
                         runOnUiThread { result.success(list) }
                     }
                 }
+                "listAndroidDataFolders" -> {
+                    val targetPath = call.argument<String>("path") ?: ""
+                    thumbExecutor.execute {
+                        val list = listAndroidDataFolders(targetPath)
+                        runOnUiThread { result.success(list) }
+                    }
+                }
                 // --- Built-in Audio Player ---
                 "audioPlay" -> {
                     val path = call.argument<String>("path")
@@ -382,6 +389,30 @@ class MainActivity : FlutterActivity() {
                     )
                 }
             }
+        } catch (_: Exception) {}
+        return results
+    }
+
+    private fun listAndroidDataFolders(targetPath: String): List<Map<String, Any>> {
+        val results = ArrayList<Map<String, Any>>()
+        try {
+            val packages = packageManager.getInstalledPackages(0)
+            for (pkgInfo in packages) {
+                val pkg = pkgInfo.packageName ?: continue
+                val dir = File(targetPath, pkg)
+                if (dir.exists()) {
+                    results.add(
+                        mapOf(
+                            "name" to pkg,
+                            "path" to dir.absolutePath,
+                            "isDirectory" to true,
+                            "size" to 0L,
+                            "modifiedMs" to dir.lastModified()
+                        )
+                    )
+                }
+            }
+            results.sortBy { (it["name"] as String).lowercase() }
         } catch (_: Exception) {}
         return results
     }

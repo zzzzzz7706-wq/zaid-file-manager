@@ -248,4 +248,27 @@ class NativeChannel {
       return [];
     }
   }
+
+  static Future<List<FileItem>> listAndroidDataFolders(String path) async {
+    try {
+      final raw = await _channel
+          .invokeListMethod<dynamic>('listAndroidDataFolders', {'path': path});
+      if (raw == null) return [];
+      return raw.map((e) {
+        final m = Map<String, dynamic>.from(e as Map);
+        return FileItem(
+          path: m['path'] as String? ?? '',
+          name: m['name'] as String? ?? '',
+          isDirectory: true,
+          size: 0,
+          modified: DateTime.fromMillisecondsSinceEpoch(
+            (m['modifiedMs'] as num?)?.toInt() ?? 0,
+          ),
+          extension: '',
+        );
+      }).toList();
+    } catch (_) {
+      return [];
+    }
+  }
 }
