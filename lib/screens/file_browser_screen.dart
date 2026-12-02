@@ -262,6 +262,7 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     if (res.always && item.extension.isNotEmpty) {
       await c.setDefaultAppForExt(item.extension, res.option.key);
     }
+    if (!context.mounted) return;
     await _executeHandler(context, item, res.option.key);
   }
 

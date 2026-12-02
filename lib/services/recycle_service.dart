@@ -91,12 +91,12 @@ class RecycleService {
 
   static Future<void> restoreItem(String rootPath, RecycleItem item) async {
     final cleanOrig = PathResolver.toCleanPath(item.originalPath);
-    final fsParentPath = PathResolver.toFsPath(p.dirname(cleanOrig), forCreation: true);
+    final fsParentPath = PathResolver.toFsPath(p.dirname(cleanOrig));
     final parent = Directory(fsParentPath);
     if (!await parent.exists()) {
       await parent.create(recursive: true);
     }
-    String fsDest = PathResolver.toFsPath(cleanOrig, forCreation: true);
+    String fsDest = PathResolver.toFsPath(cleanOrig);
     if (FileSystemEntity.typeSync(fsDest) != FileSystemEntityType.notFound) {
       final ext = p.extension(item.name);
       final stem = ext.isEmpty
