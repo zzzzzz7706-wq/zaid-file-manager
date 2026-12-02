@@ -44,11 +44,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       _lastProgrammaticNonce = c.programmaticTabNonce;
       if (_pageController.hasClients) {
         final target = c.activeTabIndex.clamp(0, c.tabs.length - 1);
-        _pageController.animateToPage(
-          target,
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
-        );
+        _pageController.jumpToPage(target);
       }
     }
   }
@@ -315,37 +311,39 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                     if (c.activeOp != null && c.opMinimized)
                       _buildMiniProgressBar(context, c),
                     Expanded(
-                      child: PageView.builder(
-                        controller: _pageController,
-                        physics: const BouncingScrollPhysics(
-                          parent: PageScrollPhysics(),
-                        ),
-                        itemCount: c.tabs.length,
-                        onPageChanged: (idx) {
-                          c.setActiveTabFromSwipe(idx);
-                        },
-                        itemBuilder: (context, idx) {
-                          final tab = c.tabs[idx];
-                          if (tab.kind == TabKind.home) {
-                            return HomeDashboard(
-                              key: ValueKey(tab.id),
-                              controller: c,
-                              onOpenCategory: _openCategory,
-                              onOpenAnalyzer: _openAnalyzer,
-                              onOpenRecycleBin: _openRecycleBin,
-                              onOpenTextEditor: _openTextEditor,
-                              onOpenWifiServer: _openWifiServer,
-                              onOpenSettings: _openSettings,
-                              onOpenHistory: _openHistorySheet,
-                            );
-                          }
-                          return FileBrowserScreen(
-                            key: ValueKey(tab.id),
-                            controller: c,
-                            tab: tab,
-                          );
-                        },
-                      ),
+                      child: c.isDualPane
+                          ? _buildDualPaneBody(context, c)
+                          : PageView.builder(
+                              controller: _pageController,
+                              physics: const BouncingScrollPhysics(
+                                parent: PageScrollPhysics(),
+                              ),
+                              itemCount: c.tabs.length,
+                              onPageChanged: (idx) {
+                                c.setActiveTabFromSwipe(idx);
+                              },
+                              itemBuilder: (context, idx) {
+                                final tab = c.tabs[idx];
+                                if (tab.kind == TabKind.home) {
+                                  return HomeDashboard(
+                                    key: ValueKey(tab.id),
+                                    controller: c,
+                                    onOpenCategory: _openCategory,
+                                    onOpenAnalyzer: _openAnalyzer,
+                                    onOpenRecycleBin: _openRecycleBin,
+                                    onOpenTextEditor: _openTextEditor,
+                                    onOpenWifiServer: _openWifiServer,
+                                    onOpenSettings: _openSettings,
+                                    onOpenHistory: _openHistorySheet,
+                                  );
+                                }
+                                return FileBrowserScreen(
+                                  key: ValueKey(tab.id),
+                                  controller: c,
+                                  tab: tab,
+                                );
+                              },
+                            ),
                     ),
                   ],
                 ),
@@ -356,6 +354,59 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildDualPaneBody(BuildContext context, FileManagerController c) {
+    final localIndices = <int>[];
+    for (int i = 0; i < c.tabs.length; i++) {
+      if (c.tabs[i].kind == TabKind.local) localIndices.add(i);
+    }
+    if (localIndices.length < 2) {
+      return FileBrowserScreen(controller: c, tab: c.activeTab);
+    }
+    final idx1 = localIndices[0];
+    final idx2 = localIndices[1];
+    final tab1 = c.tabs[idx1];
+    final tab2 = c.tabs[idx2];
+    final primary = Theme.of(context).colorScheme.primary;
+
+    Widget pane(int tabIdx, TabItem tab, String badge) {
+      final isFocused = c.activeTabIndex == tabIdx;
+      return Expanded(
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTapDown: (_) {
+            if (c.activeTabIndex != tabIdx) {
+              c.switchTab(tabIdx);
+            }
+          },
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: isFocused ? primary : Colors.grey.withValues(alpha: 0.25),
+                width: isFocused ? 2.0 : 0.8,
+              ),
+            ),
+            child: FileBrowserScreen(
+              key: ValueKey('dual_${tab.id}'),
+              controller: c,
+              tab: tab,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        pane(idx1, tab1, 'محلي 1'),
+        Container(
+          height: 6,
+          color: primary.withValues(alpha: 0.25),
+        ),
+        pane(idx2, tab2, 'محلي 2'),
+      ],
     );
   }
 
@@ -648,6 +699,15 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
         ),
       ),
       actions: [
+        IconButton(
+          icon: Icon(
+            c.isDualPane
+                ? Icons.splitscreen_rounded
+                : Icons.view_agenda_outlined,
+          ),
+          tooltip: 'الوضع المزدوج (محلي 1 + محلي 2)',
+          onPressed: () => c.toggleDualPane(),
+        ),
         IconButton(
           icon: const Icon(Icons.search_rounded),
           tooltip: 'بحث',

@@ -7,6 +7,7 @@ import '../models/file_item.dart';
 import '../services/analyzer_service.dart';
 import '../services/file_service.dart';
 import '../services/native_channel.dart';
+import '../services/path_resolver.dart';
 import '../services/recycle_service.dart';
 import '../services/wifi_server_service.dart';
 import '../theme/app_theme.dart';
@@ -56,6 +57,9 @@ class FileManagerController extends ChangeNotifier {
 
   bool hasPermission = false;
   StorageInfo storageInfo = StorageInfo.empty;
+  List<StorageInfo> storageVolumes = [];
+  bool isDualPane = false;
+  int openAnimToken = 0;
 
   // Settings
   ViewMode viewMode = ViewMode.mediumIcons;
@@ -205,9 +209,19 @@ class FileManagerController extends ChangeNotifier {
     super.dispose();
   }
 
+  void toggleDualPane() {
+    isDualPane = !isDualPane;
+    if (isDualPane && activeTab.kind == TabKind.home) {
+      final firstLocal = tabs.indexWhere((t) => t.kind == TabKind.local);
+      if (firstLocal != -1) activeTabIndex = firstLocal;
+    }
+    notifyListeners();
+  }
+
   Future<void> refreshPermissionAndStorage() async {
     hasPermission = await NativeChannel.hasStoragePermission();
     storageInfo = await NativeChannel.getStorageInfo();
+    storageVolumes = await NativeChannel.getStorageVolumes();
     final root = storageInfo.rootPath;
 
     for (final tab in tabs) {
@@ -252,8 +266,19 @@ class FileManagerController extends ChangeNotifier {
     await NativeChannel.requestStoragePermission();
   }
 
+  bool _isVolumeRoot(String path) {
+    if (path == rootPath) return true;
+    return storageVolumes.any((v) => v.rootPath == path);
+  }
+
   String _titleForLocalTab(TabItem tab, String normalizedPath) {
-    if (normalizedPath == rootPath) {
+    if (_isVolumeRoot(normalizedPath)) {
+      final vol = storageVolumes
+          .where((v) => v.rootPath == normalizedPath)
+          .firstOrNull;
+      if (vol != null && vol.isRemovable) {
+        return vol.label;
+      }
       final localTabs = tabs.where((t) => t.kind == TabKind.local).toList();
       final idx = localTabs.indexOf(tab);
       return idx >= 0 ? 'محلي ${idx + 1}' : 'محلي';
@@ -264,6 +289,7 @@ class FileManagerController extends ChangeNotifier {
   // --- Tabs ---
   void openHomeTab() {
     clearSelection();
+    isDualPane = false;
     final idx = tabs.indexWhere((t) => t.kind == TabKind.home);
     if (idx != -1) {
       activeTabIndex = idx;
@@ -283,20 +309,52 @@ class FileManagerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Directly open Local 1 (slot 0) or Local 2 (slot 1) from Home with instant Open animation!
+  Future<void> openLocalSlot(int localSlotIndex, {String? dirPath}) async {
+    clearSelection();
+    final localIndices = <int>[];
+    for (int i = 0; i < tabs.length; i++) {
+      if (tabs[i].kind == TabKind.local) localIndices.add(i);
+    }
+    while (localIndices.length <= localSlotIndex) {
+      final slotNum = localIndices.length + 1;
+      tabs.add(TabItem(
+        id: 'local_$slotNum',
+        kind: TabKind.local,
+        path: rootPath,
+        title: 'محلي $slotNum',
+      ));
+      localIndices.add(tabs.length - 1);
+    }
+    final targetIdx = localIndices[localSlotIndex];
+    final targetTab = tabs[targetIdx];
+    if (dirPath != null && dirPath.isNotEmpty) {
+      targetTab.path = PathResolver.toCleanPath(dirPath);
+      targetTab.title = _titleForLocalTab(targetTab, targetTab.path);
+    }
+    activeTabIndex = targetIdx;
+    openAnimToken++;
+    programmaticTabNonce++;
+    notifyListeners();
+    await loadDirectoryForTab(targetTab);
+  }
+
   Future<void> openLocalPath(String dirPath, {bool newTab = false}) async {
     clearSelection();
-    final normalized = dirPath.isEmpty ? rootPath : dirPath;
+    final normalized =
+        PathResolver.toCleanPath(dirPath.isEmpty ? rootPath : dirPath);
 
     // If currently on a local tab and not requesting a new tab, navigate INSIDE that exact tab!
     if (!newTab && activeTab.kind == TabKind.local) {
       activeTab.path = normalized;
       activeTab.title = _titleForLocalTab(activeTab, normalized);
+      openAnimToken++;
       notifyListeners();
       await loadDirectoryForTab(activeTab);
       return;
     }
 
-    // If on Home and not requesting newTab, jump to the first local tab
+    // If on Home and not requesting newTab, jump straight into Local 1 with Open animation!
     if (!newTab) {
       final existingIdx = tabs.indexWhere((t) => t.kind == TabKind.local);
       if (existingIdx != -1) {
@@ -304,6 +362,7 @@ class FileManagerController extends ChangeNotifier {
         final targetTab = tabs[existingIdx];
         targetTab.path = normalized;
         targetTab.title = _titleForLocalTab(targetTab, normalized);
+        openAnimToken++;
         programmaticTabNonce++;
         notifyListeners();
         await loadDirectoryForTab(targetTab);
@@ -317,10 +376,13 @@ class FileManagerController extends ChangeNotifier {
       id: 'tab_${DateTime.now().microsecondsSinceEpoch}',
       kind: TabKind.local,
       path: normalized,
-      title: normalized == rootPath ? 'محلي $localCount' : p.basename(normalized),
+      title: _isVolumeRoot(normalized)
+          ? 'محلي $localCount'
+          : p.basename(normalized),
     );
     tabs.add(tab);
     activeTabIndex = tabs.length - 1;
+    openAnimToken++;
     programmaticTabNonce++;
     notifyListeners();
     await loadDirectoryForTab(tab);
@@ -332,12 +394,13 @@ class FileManagerController extends ChangeNotifier {
     if (activeTabIndex == index) return;
     clearSelection();
     activeTabIndex = index;
+    openAnimToken++;
     programmaticTabNonce++;
     notifyListeners();
     await _ensureActiveTabLoaded();
   }
 
-  // Called when user SWIPES the PageView horizontally (never triggers animateToPage back!)
+  // Called when user SWIPES the PageView horizontally (never triggers jumpToPage back!)
   Future<void> setActiveTabFromSwipe(int index) async {
     if (index < 0 || index >= tabs.length) return;
     if (activeTabIndex == index) return;
@@ -355,6 +418,7 @@ class FileManagerController extends ChangeNotifier {
       }
     } else {
       storageInfo = await NativeChannel.getStorageInfo();
+      storageVolumes = await NativeChannel.getStorageVolumes();
       notifyListeners();
     }
   }
@@ -380,12 +444,31 @@ class FileManagerController extends ChangeNotifier {
       clearSelection();
       return false;
     }
+    if (isDualPane) {
+      final cur = activeTab.path;
+      if (!_isVolumeRoot(cur) && cur.contains('/')) {
+        final parent = p.dirname(cur);
+        if (parent.length >= 8) {
+          await openLocalPath(parent);
+          return false;
+        }
+      }
+      isDualPane = false;
+      notifyListeners();
+      return false;
+    }
     if (activeTab.kind == TabKind.local) {
       final cur = activeTab.path;
-      if (cur != rootPath && cur.startsWith(rootPath)) {
-        final parent = p.dirname(cur);
-        await openLocalPath(parent);
-        return false;
+      if (!_isVolumeRoot(cur) && cur.length > 1) {
+        final matchingVol = storageVolumes
+            .where((v) => cur.startsWith(v.rootPath))
+            .firstOrNull;
+        final volRoot = matchingVol?.rootPath ?? rootPath;
+        if (cur != volRoot && cur.startsWith(volRoot)) {
+          final parent = p.dirname(cur);
+          await openLocalPath(parent);
+          return false;
+        }
       }
       openHomeTab();
       return false;
@@ -395,22 +478,30 @@ class FileManagerController extends ChangeNotifier {
 
   // --- Directory Loading ---
   bool _isAndroidDataOrObbRoot(String path) {
-    final norm = path.replaceAll('\\', '/').replaceAll(RegExp(r'/+$'), '');
+    final norm = PathResolver.toCleanPath(path)
+        .replaceAll('\\', '/')
+        .replaceAll(RegExp(r'/+$'), '');
     return norm.endsWith('/Android/data') || norm.endsWith('/Android/obb');
   }
 
-  bool _isRestrictedAndroidPath(String path) {
-    final norm = path.replaceAll('\\', '/');
-    return norm.endsWith('/Android/data') ||
-        norm.contains('/Android/data/') ||
-        norm.endsWith('/Android/obb') ||
-        norm.contains('/Android/obb/');
+  bool _canAccessViaPathResolver(String path) {
+    try {
+      final fsPath = PathResolver.toFsPath(path);
+      final dir = Directory(fsPath);
+      if (!dir.existsSync()) return false;
+      dir.listSync(followLinks: false);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> loadDirectoryForTab(TabItem tab) async {
     if (tab.kind != TabKind.local) return;
     _loadingTabIds.add(tab.id);
     notifyListeners();
+
+    // FileService.listDirectory now transparently uses PathResolver (\u200b) for full R/W in Android/data & obb!
     var items = await FileService.listDirectory(
       tab.path,
       showHidden: showHiddenFiles,
@@ -418,11 +509,12 @@ class FileManagerController extends ChangeNotifier {
       ascending: sortAscending,
     );
 
-    if (items.isEmpty && _isAndroidDataOrObbRoot(tab.path)) {
-      // Instantly enumerate installed app data folders via PackageManager + File.exists()!
+    if (items.isEmpty && _isAndroidDataOrObbRoot(tab.path) && !_canAccessViaPathResolver(tab.path)) {
       items = await NativeChannel.listAndroidDataFolders(tab.path);
       _safRequiredPaths.remove(tab.path);
-    } else if (items.isEmpty && _isRestrictedAndroidPath(tab.path)) {
+    } else if (items.isEmpty &&
+        PathResolver.isRestrictedAndroidPath(tab.path) &&
+        !_canAccessViaPathResolver(tab.path)) {
       final hasSaf = await NativeChannel.hasSafAccess(tab.path);
       if (hasSaf) {
         _safRequiredPaths.remove(tab.path);

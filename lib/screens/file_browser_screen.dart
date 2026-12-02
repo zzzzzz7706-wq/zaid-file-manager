@@ -129,6 +129,12 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
         iconColor: Color(0xFF1E88E5),
       ));
     }
+    list.add(const AppHandlerOption(
+      key: 'builtin:hex',
+      label: 'عارض Hex / فحص ثنائي',
+      icon: Icons.memory_rounded,
+      iconColor: Color(0xFF455A64),
+    ));
     return list;
   }
 
@@ -215,7 +221,7 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
       }
       return;
     }
-    if (handlerKey == 'builtin:text') {
+    if (handlerKey == 'builtin:text' || handlerKey == 'builtin:hex') {
       if (context.mounted) {
         await Navigator.push(
           context,
@@ -223,6 +229,7 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
             builder: (_) => TextEditorScreen(
               filePath: item.path,
               defaultDirectory: widget.tab.path,
+              startInHexMode: handlerKey == 'builtin:hex',
             ),
           ),
         );
@@ -409,7 +416,23 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                               )
                             : RefreshIndicator(
                                 onRefresh: () => c.loadDirectoryForTab(widget.tab),
-                                child: _buildFilesView(context, items),
+                                child: TweenAnimationBuilder<double>(
+                                  key: ValueKey('${currentPath}_${c.openAnimToken}'),
+                                  tween: Tween(begin: 0.0, end: 1.0),
+                                  duration: const Duration(milliseconds: 185),
+                                  curve: Curves.easeOutCubic,
+                                  builder: (context, val, child) {
+                                    return Opacity(
+                                      opacity: val.clamp(0.0, 1.0),
+                                      child: Transform.scale(
+                                        scale: 0.955 + (0.045 * val),
+                                        alignment: Alignment.topCenter,
+                                        child: child,
+                                      ),
+                                    );
+                                  },
+                                  child: _buildFilesView(context, items),
+                                ),
                               ),
               ),
               if (c.hasClipboard && !c.isSelectionMode) _buildEsPasteBar(context),
@@ -805,6 +828,25 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                 ),
         );
 
+        if (idx < 18 && !c.isSelectionMode) {
+          interactive = TweenAnimationBuilder<double>(
+            key: ValueKey('g_${item.path}_${c.openAnimToken}'),
+            tween: Tween(begin: 0.0, end: 1.0),
+            duration: Duration(milliseconds: 140 + (idx * 10)),
+            curve: Curves.easeOutCubic,
+            builder: (context, val, child) {
+              return Opacity(
+                opacity: val.clamp(0.0, 1.0),
+                child: Transform.scale(
+                  scale: 0.91 + (0.09 * val),
+                  child: child,
+                ),
+              );
+            },
+            child: interactive,
+          );
+        }
+
         // Allow dropping items onto folders to move them right inside!
         if (item.isDirectory) {
           return DragTarget<List<String>>(
@@ -859,7 +901,7 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
       itemBuilder: (context, idx) {
         final item = items[idx];
         final selected = c.selectedPaths.contains(item.path);
-        return ListTile(
+        Widget row = ListTile(
           dense: dense,
           selected: selected,
           selectedTileColor: primary.withValues(alpha: 0.16),
@@ -869,7 +911,7 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
             folderColor: folderColor,
           ),
           title: Text(
-            item.name,
+            FormatUtils.toEnglishDigits(item.name),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -895,6 +937,26 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
           onTap: () => _onItemTap(context, item),
           onLongPress: () => c.toggleSelect(item.path),
         );
+
+        if (idx < 15 && !c.isSelectionMode) {
+          row = TweenAnimationBuilder<double>(
+            key: ValueKey('l_${item.path}_${c.openAnimToken}'),
+            tween: Tween(begin: 0.0, end: 1.0),
+            duration: Duration(milliseconds: 135 + (idx * 9)),
+            curve: Curves.easeOutCubic,
+            builder: (context, val, child) {
+              return Opacity(
+                opacity: val.clamp(0.0, 1.0),
+                child: Transform.translate(
+                  offset: Offset(0, (1.0 - val) * 10),
+                  child: child,
+                ),
+              );
+            },
+            child: row,
+          );
+        }
+        return row;
       },
     );
   }

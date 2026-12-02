@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import '../models/file_item.dart';
+import 'path_resolver.dart';
 
 class DuplicateGroup {
   final int fileSize;
@@ -18,7 +19,6 @@ class DuplicateGroup {
 }
 
 class PowerToolsService {
-  /// Fast FNV-1a 64-bit hash over a byte buffer (zero external crypto dep)
   static String _fastHashBytes(List<int> bytes) {
     BigInt hash = BigInt.parse('14695981039346656037');
     final prime = BigInt.parse('1099511628211');
@@ -31,14 +31,14 @@ class PowerToolsService {
 
   static Future<String> computeFileSignature(String filePath) async {
     return Isolate.run(() {
-      final f = File(filePath);
+      final f = File(PathResolver.toFsPath(filePath));
       if (!f.existsSync()) return '';
       final raf = f.openSync();
       try {
         final len = raf.lengthSync();
         final sampleSize = len < 65536 ? len : 32768;
         final head = raf.readSync(sampleSize);
-        List<int> combined = List<int>.from(head);
+        final combined = List<int>.from(head);
         if (len > 65536) {
           raf.setPositionSync(len - 32768);
           combined.addAll(raf.readSync(32768));
@@ -52,7 +52,6 @@ class PowerToolsService {
     });
   }
 
-  /// Smart Duplicate Finder: groups by size, then verifies by head+tail signature
   static Future<List<DuplicateGroup>> findDuplicates(String rootPath) async {
     return Isolate.run(() {
       final Map<int, List<FileItem>> bySize = {};
@@ -69,7 +68,7 @@ class PowerToolsService {
             } else if (entity is File) {
               try {
                 final stat = entity.statSync();
-                if (stat.size < 10 * 1024) continue; // skip tiny <10KB files
+                if (stat.size < 10 * 1024) continue;
                 final item = FileItem.fromEntity(entity, stat: stat);
                 bySize.putIfAbsent(stat.size, () => []).add(item);
               } catch (_) {}
@@ -119,10 +118,10 @@ class PowerToolsService {
     });
   }
 
-  /// Encrypt a file to <path>.zlock using salted password stream cipher
   static Future<String> encryptFile(String sourcePath, String password) async {
     return Isolate.run(() {
-      final src = File(sourcePath);
+      final fsSrc = PathResolver.toFsPath(sourcePath);
+      final src = File(fsSrc);
       final bytes = src.readAsBytesSync();
       final keyBytes = _deriveKey(password);
       final magic = utf8.encode('ZLCK1');
@@ -141,16 +140,16 @@ class PowerToolsService {
         out[offset + i] = bytes[i] ^ k;
       }
 
-      final outPath = '$sourcePath.zlock';
+      final outPath = '$fsSrc.zlock';
       File(outPath).writeAsBytesSync(out);
-      return outPath;
+      return PathResolver.toCleanPath(outPath);
     });
   }
 
-  /// Decrypt a .zlock file back to original name
   static Future<String> decryptFile(String lockedPath, String password) async {
     return Isolate.run(() {
-      final src = File(lockedPath);
+      final fsLocked = PathResolver.toFsPath(lockedPath);
+      final src = File(fsLocked);
       final data = src.readAsBytesSync();
       if (data.length < 13 || utf8.decode(data.sublist(0, 5)) != 'ZLCK1') {
         throw Exception('ملف غير مشفر بصيغة ZLOCK');
@@ -167,11 +166,11 @@ class PowerToolsService {
         final k = keyBytes[i % keyBytes.length] ^ ((i * 31) & 0xFF);
         plain[i] = cipher[i] ^ k;
       }
-      final outPath = lockedPath.endsWith('.zlock')
-          ? lockedPath.substring(0, lockedPath.length - 6)
-          : '${lockedPath}_decrypted';
+      final outPath = fsLocked.endsWith('.zlock')
+          ? fsLocked.substring(0, fsLocked.length - 6)
+          : '${fsLocked}_decrypted';
       File(outPath).writeAsBytesSync(plain);
-      return outPath;
+      return PathResolver.toCleanPath(outPath);
     });
   }
 
@@ -186,7 +185,6 @@ class PowerToolsService {
     return key;
   }
 
-  /// Batch rename multiple files/folders with prefix, suffix, or auto-numbering
   static Future<int> batchRename(
     List<String> paths, {
     String prefix = '',
@@ -197,14 +195,14 @@ class PowerToolsService {
   }) async {
     int renamed = 0;
     for (int i = 0; i < paths.length; i++) {
-      final oldPath = paths[i];
-      final parent = p.dirname(oldPath);
+      final fsOld = PathResolver.toFsPath(paths[i]);
+      final parent = p.dirname(fsOld);
       final isDir =
-          FileSystemEntity.typeSync(oldPath) == FileSystemEntityType.directory;
-      final ext = isDir ? '' : p.extension(oldPath);
-      var stem = isDir
-          ? p.basename(oldPath)
-          : p.basenameWithoutExtension(oldPath);
+          FileSystemEntity.typeSync(fsOld) == FileSystemEntityType.directory;
+      final cleanBase = PathResolver.toCleanPath(p.basename(fsOld));
+      final ext = isDir ? '' : p.extension(cleanBase);
+      var stem =
+          isDir ? cleanBase : p.basenameWithoutExtension(cleanBase);
 
       if (findText.isNotEmpty) {
         stem = stem.replaceAll(findText, replaceText);
@@ -212,13 +210,13 @@ class PowerToolsService {
       final numStr = addNumbers ? '_${(i + 1).toString().padLeft(3, '0')}' : '';
       final newName = '$prefix$stem$suffix$numStr$ext';
       final newPath = p.join(parent, newName);
-      if (newPath != oldPath &&
+      if (newPath != fsOld &&
           FileSystemEntity.typeSync(newPath) == FileSystemEntityType.notFound) {
         try {
           if (isDir) {
-            await Directory(oldPath).rename(newPath);
+            await Directory(fsOld).rename(newPath);
           } else {
-            await File(oldPath).rename(newPath);
+            await File(fsOld).rename(newPath);
           }
           renamed++;
         } catch (_) {}

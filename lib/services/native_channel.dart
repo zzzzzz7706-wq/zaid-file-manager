@@ -37,6 +37,27 @@ class NativeChannel {
     }
   }
 
+  static Future<List<StorageInfo>> getStorageVolumes() async {
+    try {
+      final raw =
+          await _channel.invokeListMethod<dynamic>('getStorageVolumes');
+      if (raw == null || raw.isEmpty) return [await getStorageInfo()];
+      return raw.map((e) {
+        final m = Map<String, dynamic>.from(e as Map);
+        return StorageInfo(
+          rootPath: m['rootPath'] as String? ?? '/storage/emulated/0',
+          label: m['label'] as String? ?? 'التخزين الداخلي',
+          isRemovable: m['isRemovable'] as bool? ?? false,
+          totalBytes: (m['totalBytes'] as num?)?.toInt() ?? 0,
+          freeBytes: (m['freeBytes'] as num?)?.toInt() ?? 0,
+          usedBytes: (m['usedBytes'] as num?)?.toInt() ?? 0,
+        );
+      }).toList();
+    } catch (_) {
+      return [await getStorageInfo()];
+    }
+  }
+
   static Future<bool> openFile(String path) async {
     try {
       return await _channel.invokeMethod<bool>('openFile', {'path': path}) ??

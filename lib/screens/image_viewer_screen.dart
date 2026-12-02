@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import '../services/native_channel.dart';
+import '../services/path_resolver.dart';
 
 class ImageViewerScreen extends StatefulWidget {
   final List<String> imagePaths;
@@ -79,7 +80,7 @@ class _ImageViewerScreenState extends State<ImageViewerScreen> {
             maxScale: 5.0,
             child: Center(
               child: Image.file(
-                File(widget.imagePaths[index]),
+                File(PathResolver.toFsPath(widget.imagePaths[index])),
                 fit: BoxFit.contain,
                 errorBuilder: (_, __, ___) => const Icon(
                   Icons.broken_image_rounded,

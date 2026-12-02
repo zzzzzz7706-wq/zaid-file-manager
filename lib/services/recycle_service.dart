@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import '../models/recycle_item.dart';
 import 'file_service.dart';
+import 'path_resolver.dart';
 
 class RecycleService {
   static const String _binDirName = '.ZaidRecycleBin';
@@ -53,29 +54,31 @@ class RecycleService {
     final bin = await _ensureBin(rootPath);
     final items = await listItems(rootPath);
     for (final srcPath in targetPaths) {
-      final type = FileSystemEntity.typeSync(srcPath);
+      final fsSrc = PathResolver.toFsPath(srcPath);
+      final type = FileSystemEntity.typeSync(fsSrc);
       if (type == FileSystemEntityType.notFound) continue;
       final isDir = type == FileSystemEntityType.directory;
-      final name = p.basename(srcPath);
+      final cleanSrc = PathResolver.toCleanPath(srcPath);
+      final name = p.basename(cleanSrc);
       final id = '${DateTime.now().microsecondsSinceEpoch}_${name.hashCode}';
       final trashedPath = p.join(bin.path, '${id}_$name');
       final size = isDir
-          ? await FileService.computeDirectorySize(srcPath)
-          : File(srcPath).lengthSync();
+          ? await FileService.computeDirectorySize(cleanSrc)
+          : File(fsSrc).lengthSync();
 
       try {
         if (isDir) {
-          await Directory(srcPath).rename(trashedPath);
+          await Directory(fsSrc).rename(trashedPath);
         } else {
-          await File(srcPath).rename(trashedPath);
+          await File(fsSrc).rename(trashedPath);
         }
       } catch (_) {
-        await FileService.copyOrMove([srcPath], bin.path, isMove: true);
+        await FileService.copyOrMove([cleanSrc], bin.path, isMove: true);
       }
 
       items.add(RecycleItem(
         id: id,
-        originalPath: srcPath,
+        originalPath: cleanSrc,
         trashedPath: trashedPath,
         name: name,
         isDirectory: isDir,
@@ -87,23 +90,29 @@ class RecycleService {
   }
 
   static Future<void> restoreItem(String rootPath, RecycleItem item) async {
-    final parent = Directory(p.dirname(item.originalPath));
+    final cleanOrig = PathResolver.toCleanPath(item.originalPath);
+    final fsParentPath = PathResolver.toFsPath(p.dirname(cleanOrig), forCreation: true);
+    final parent = Directory(fsParentPath);
     if (!await parent.exists()) {
       await parent.create(recursive: true);
     }
-    String dest = item.originalPath;
-    if (FileSystemEntity.typeSync(dest) != FileSystemEntityType.notFound) {
+    String fsDest = PathResolver.toFsPath(cleanOrig, forCreation: true);
+    if (FileSystemEntity.typeSync(fsDest) != FileSystemEntityType.notFound) {
       final ext = p.extension(item.name);
       final stem = ext.isEmpty
           ? item.name
           : item.name.substring(0, item.name.length - ext.length);
-      dest = p.join(parent.path, '${stem}_restored$ext');
+      fsDest = p.join(fsParentPath, '${stem}_restored$ext');
     }
 
-    if (item.isDirectory) {
-      await Directory(item.trashedPath).rename(dest);
-    } else {
-      await File(item.trashedPath).rename(dest);
+    try {
+      if (item.isDirectory) {
+        await Directory(item.trashedPath).rename(fsDest);
+      } else {
+        await File(item.trashedPath).rename(fsDest);
+      }
+    } catch (_) {
+      await FileService.copyOrMove([item.trashedPath], fsParentPath, isMove: true);
     }
 
     final items = await listItems(rootPath);

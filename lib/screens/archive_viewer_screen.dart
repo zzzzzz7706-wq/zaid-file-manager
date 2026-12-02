@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../models/file_item.dart';
 import '../services/file_service.dart';
 import '../services/native_channel.dart';
+import '../services/path_resolver.dart';
 import 'image_viewer_screen.dart';
 import 'text_editor_screen.dart';
 
@@ -112,7 +113,7 @@ class _ArchiveViewerScreenState extends State<ArchiveViewerScreen> {
     final archivePath = widget.archivePath;
     final tempDir = Directory.systemTemp.createTempSync('zaid_zip_');
     return Isolate.run(() {
-      final bytes = File(archivePath).readAsBytesSync();
+      final bytes = File(PathResolver.toFsPath(archivePath)).readAsBytesSync();
       final ext = p.extension(archivePath).toLowerCase();
       Archive archive;
       if (ext == '.tar') {

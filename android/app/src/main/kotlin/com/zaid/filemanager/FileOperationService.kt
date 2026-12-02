@@ -95,7 +95,7 @@ class FileOperationService : Service() {
         var totalItems = 0
 
         for (src in sources) {
-            val f = File(src)
+            val f = PathResolver.toFsFile(src)
             if (f.exists()) {
                 val stats = countStats(f)
                 totalItems += stats.first
@@ -139,10 +139,11 @@ class FileOperationService : Service() {
         }
 
         try {
+            val resolvedDestDir = if (destDir.isNotEmpty()) PathResolver.toFsPath(destDir) else ""
             for (srcPath in sources) {
                 if (isCancelled.get()) break
-                val srcFile = File(srcPath)
-                val name = srcFile.name
+                val srcFile = PathResolver.toFsFile(srcPath)
+                val name = PathResolver.toCleanPath(srcFile.name)
                 report(name, force = true)
 
                 if (op == "delete") {
@@ -153,7 +154,7 @@ class FileOperationService : Service() {
                             report(fname)
                         }
                     } else {
-                        deleteSafPath(srcPath)
+                        deleteSafPath(PathResolver.toCleanPath(srcPath))
                         doneItems++
                         report(name)
                     }
@@ -162,18 +163,25 @@ class FileOperationService : Service() {
 
                 // Copy or Move
                 val isMove = op == "move"
-                val destIsSaf = isRestrictedAndroidPath(destDir) && !File(destDir).canWrite()
-                val srcIsSaf = !srcFile.exists() || (isRestrictedAndroidPath(srcPath) && !srcFile.canRead())
+                val destFolder = File(resolvedDestDir)
+                if (!destFolder.exists()) destFolder.mkdirs()
 
-                if (destIsSaf || srcIsSaf) {
-                    copyViaSafBridge(srcPath, destDir, isMove) { fname, delta ->
+                val destNeedsSaf = isRestrictedAndroidPath(destDir) && !destFolder.canWrite()
+                val srcNeedsSaf = !srcFile.exists() || (isRestrictedAndroidPath(srcPath) && !srcFile.canRead())
+
+                if (destNeedsSaf || srcNeedsSaf) {
+                    copyViaSafBridge(
+                        PathResolver.toCleanPath(srcPath),
+                        PathResolver.toCleanPath(destDir),
+                        isMove
+                    ) { fname, delta ->
                         doneBytes += delta
                         report(fname)
                     }
                     doneItems++
                     report(name, force = true)
                 } else {
-                    val target = uniqueDest(File(destDir), name)
+                    val target = uniqueDest(destFolder, name)
                     if (isMove && srcFile.renameTo(target)) {
                         val stats = countStats(target)
                         doneItems += stats.first

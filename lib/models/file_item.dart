@@ -57,12 +57,16 @@ class TabItem {
 
 class StorageInfo {
   final String rootPath;
+  final String label;
+  final bool isRemovable;
   final int totalBytes;
   final int freeBytes;
   final int usedBytes;
 
   const StorageInfo({
     required this.rootPath,
+    this.label = 'التخزين الداخلي',
+    this.isRemovable = false,
     required this.totalBytes,
     required this.freeBytes,
     required this.usedBytes,
@@ -75,6 +79,8 @@ class StorageInfo {
 
   static const StorageInfo empty = StorageInfo(
     rootPath: '/storage/emulated/0',
+    label: 'التخزين الداخلي',
+    isRemovable: false,
     totalBytes: 0,
     freeBytes: 0,
     usedBytes: 0,

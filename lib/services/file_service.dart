@@ -3,6 +3,7 @@ import 'dart:isolate';
 import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 import '../models/file_item.dart';
+import 'path_resolver.dart';
 
 class FileService {
   static Future<List<FileItem>> listDirectory(
@@ -12,16 +13,29 @@ class FileService {
     required bool ascending,
   }) async {
     return Isolate.run(() {
-      final dir = Directory(dirPath);
+      final fsDirPath = PathResolver.toFsPath(dirPath);
+      final dir = Directory(fsDirPath);
       if (!dir.existsSync()) return <FileItem>[];
       final List<FileItem> items = [];
       try {
         for (final entity in dir.listSync(followLinks: false)) {
-          final name = p.basename(entity.path);
+          final cleanPath = PathResolver.toCleanPath(entity.path);
+          final name = p.basename(cleanPath);
           if (!showHidden && name.startsWith('.')) continue;
           try {
             final stat = entity.statSync();
-            items.add(FileItem.fromEntity(entity, stat: stat));
+            final isDir = stat.type == FileSystemEntityType.directory;
+            final ext = isDir
+                ? ''
+                : p.extension(name).toLowerCase().replaceFirst('.', '');
+            items.add(FileItem(
+              path: cleanPath,
+              name: name,
+              isDirectory: isDir,
+              size: isDir ? 0 : stat.size,
+              modified: stat.modified,
+              extension: ext,
+            ));
           } catch (_) {}
         }
       } catch (_) {}
@@ -65,37 +79,41 @@ class FileService {
   }
 
   static Future<void> createFolder(String parentPath, String name) async {
-    final target = Directory(p.join(parentPath, name.trim()));
+    final fsParent = PathResolver.toFsPath(parentPath);
+    final target = Directory(p.join(fsParent, name.trim()));
     if (!await target.exists()) {
       await target.create(recursive: true);
     }
   }
 
   static Future<void> createFile(String parentPath, String name) async {
-    final target = File(p.join(parentPath, name.trim()));
+    final fsParent = PathResolver.toFsPath(parentPath);
+    final target = File(p.join(fsParent, name.trim()));
     if (!await target.exists()) {
       await target.create(recursive: true);
     }
   }
 
   static Future<String> renameItem(String oldPath, String newName) async {
-    final parent = p.dirname(oldPath);
-    final newPath = p.join(parent, newName.trim());
-    final type = FileSystemEntity.typeSync(oldPath);
+    final fsOld = PathResolver.toFsPath(oldPath);
+    final parent = p.dirname(fsOld);
+    final newFsPath = p.join(parent, newName.trim());
+    final type = FileSystemEntity.typeSync(fsOld);
     if (type == FileSystemEntityType.directory) {
-      await Directory(oldPath).rename(newPath);
+      await Directory(fsOld).rename(newFsPath);
     } else {
-      await File(oldPath).rename(newPath);
+      await File(fsOld).rename(newFsPath);
     }
-    return newPath;
+    return PathResolver.toCleanPath(newFsPath);
   }
 
   static Future<void> deletePermanently(String targetPath) async {
-    final type = FileSystemEntity.typeSync(targetPath);
+    final fsPath = PathResolver.toFsPath(targetPath);
+    final type = FileSystemEntity.typeSync(fsPath);
     if (type == FileSystemEntityType.directory) {
-      await Directory(targetPath).delete(recursive: true);
+      await Directory(fsPath).delete(recursive: true);
     } else if (type == FileSystemEntityType.file) {
-      await File(targetPath).delete();
+      await File(fsPath).delete();
     }
   }
 
@@ -125,9 +143,11 @@ class FileService {
     required bool isMove,
   }) async {
     await Isolate.run(() {
-      for (final src in sourcePaths) {
-        final name = p.basename(src);
-        final dest = _uniqueDestination(destinationDir, name);
+      final fsDestDir = PathResolver.toFsPath(destinationDir);
+      for (final rawSrc in sourcePaths) {
+        final src = PathResolver.toFsPath(rawSrc);
+        final name = PathResolver.toCleanPath(p.basename(src));
+        final dest = _uniqueDestination(fsDestDir, name);
         final type = FileSystemEntity.typeSync(src);
         if (type == FileSystemEntityType.file) {
           if (isMove) {
@@ -164,7 +184,10 @@ class FileService {
       destination.createSync(recursive: true);
     }
     for (final entity in source.listSync(followLinks: false)) {
-      final newPath = p.join(destination.path, p.basename(entity.path));
+      final newPath = p.join(
+        destination.path,
+        PathResolver.toCleanPath(p.basename(entity.path)),
+      );
       if (entity is File) {
         entity.copySync(newPath);
       } else if (entity is Directory) {
@@ -178,18 +201,20 @@ class FileService {
     String outputZipPath,
   ) async {
     return Isolate.run(() {
+      final fsOut = PathResolver.toFsPath(outputZipPath);
       final encoder = ZipFileEncoder();
-      encoder.create(outputZipPath);
-      for (final src in sourcePaths) {
+      encoder.create(fsOut);
+      for (final rawSrc in sourcePaths) {
+        final src = PathResolver.toFsPath(rawSrc);
         final type = FileSystemEntity.typeSync(src);
         if (type == FileSystemEntityType.file) {
-          encoder.addFile(File(src), p.basename(src));
+          encoder.addFile(File(src), PathResolver.toCleanPath(p.basename(src)));
         } else if (type == FileSystemEntityType.directory) {
           encoder.addDirectory(Directory(src), includeDirName: true);
         }
       }
       encoder.close();
-      return outputZipPath;
+      return PathResolver.toCleanPath(fsOut);
     });
   }
 
@@ -198,7 +223,9 @@ class FileService {
     String destinationDir,
   ) async {
     await Isolate.run(() {
-      final bytes = File(archivePath).readAsBytesSync();
+      final fsArchive = PathResolver.toFsPath(archivePath);
+      final fsDest = PathResolver.toFsPath(destinationDir);
+      final bytes = File(fsArchive).readAsBytesSync();
       final ext = p.extension(archivePath).toLowerCase();
       Archive archive;
       if (ext == '.zip') {
@@ -211,12 +238,12 @@ class FileService {
       } else {
         archive = ZipDecoder().decodeBytes(bytes);
       }
-      final outDir = Directory(destinationDir);
+      final outDir = Directory(fsDest);
       if (!outDir.existsSync()) {
         outDir.createSync(recursive: true);
       }
       for (final file in archive) {
-        final filePath = p.join(destinationDir, file.name);
+        final filePath = p.join(fsDest, file.name);
         if (file.isFile) {
           final outFile = File(filePath);
           outFile.parent.createSync(recursive: true);
@@ -232,7 +259,7 @@ class FileService {
     String archivePath,
   ) async {
     return Isolate.run(() {
-      final bytes = File(archivePath).readAsBytesSync();
+      final bytes = File(PathResolver.toFsPath(archivePath)).readAsBytesSync();
       final ext = p.extension(archivePath).toLowerCase();
       Archive archive;
       if (ext == '.tar') {
@@ -270,7 +297,7 @@ class FileService {
         } catch (_) {}
       }
 
-      walk(Directory(dirPath));
+      walk(Directory(PathResolver.toFsPath(dirPath)));
       return total;
     });
   }
@@ -290,12 +317,23 @@ class FileService {
         try {
           for (final entity in dir.listSync(followLinks: false)) {
             if (results.length >= maxResults) return;
-            final name = p.basename(entity.path);
+            final cleanPath = PathResolver.toCleanPath(entity.path);
+            final name = p.basename(cleanPath);
             if (!showHidden && name.startsWith('.')) continue;
-            if (name == 'Android' && depth == 0) continue;
             if (name.toLowerCase().contains(q)) {
               try {
-                results.add(FileItem.fromEntity(entity));
+                final stat = entity.statSync();
+                final isDir = stat.type == FileSystemEntityType.directory;
+                results.add(FileItem(
+                  path: cleanPath,
+                  name: name,
+                  isDirectory: isDir,
+                  size: isDir ? 0 : stat.size,
+                  modified: stat.modified,
+                  extension: isDir
+                      ? ''
+                      : p.extension(name).toLowerCase().replaceFirst('.', ''),
+                ));
               } catch (_) {}
             }
             if (entity is Directory) {
@@ -305,7 +343,7 @@ class FileService {
         } catch (_) {}
       }
 
-      walk(Directory(rootPath), 0);
+      walk(Directory(PathResolver.toFsPath(rootPath)), 0);
       return results;
     });
   }

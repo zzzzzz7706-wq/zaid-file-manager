@@ -11,6 +11,7 @@ import 'image_viewer_screen.dart';
 import 'music_player_screen.dart';
 import 'text_editor_screen.dart';
 import 'video_player_screen.dart';
+import 'whatsapp_saver_screen.dart';
 
 class HomeDashboard extends StatelessWidget {
   final FileManagerController controller;
@@ -305,6 +306,74 @@ class HomeDashboard extends StatelessWidget {
             ],
           ),
 
+          // External / USB OTG Storage Volumes (if plugged in)
+          for (final extVol
+              in controller.storageVolumes.where((v) => v.isRemovable)) ...[
+            const SizedBox(height: 10),
+            Card(
+              child: ListTile(
+                leading: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFF8F00).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.usb_rounded, color: Color(0xFFFF8F00)),
+                ),
+                title: Text(
+                  extVol.label,
+                  style: const TextStyle(
+                      fontSize: 13.5, fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  '${FormatUtils.formatSize(extVol.usedBytes)} / ${FormatUtils.formatSize(extVol.totalBytes)} (${extVol.usedPercentInt}%)',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => controller.openLocalSlot(0, dirPath: extVol.rootPath),
+              ),
+            ),
+          ],
+
+          const SizedBox(height: 10),
+
+          // Quick Tabs Launcher: محلي 1 | محلي 2 | الوضع المزدوج (MT)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () =>
+                          controller.openLocalSlot(0, dirPath: controller.rootPath),
+                      icon: const Icon(Icons.folder_rounded, size: 18),
+                      label: const Text('محلي 1',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () =>
+                          controller.openLocalSlot(1, dirPath: controller.rootPath),
+                      icon: const Icon(Icons.folder_copy_rounded, size: 18),
+                      label: const Text('محلي 2',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    tooltip: 'الوضع المزدوج (محلي 1 + محلي 2)',
+                    onPressed: () => controller.toggleDualPane(),
+                    icon: const Icon(Icons.splitscreen_rounded, size: 20),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
           const SizedBox(height: 12),
 
           // Row 3 & 4: 10 Quick Tools Card
@@ -369,10 +438,16 @@ class HomeDashboard extends StatelessWidget {
                     onTap: onOpenRecycleBin,
                   ),
                   _toolItem(
-                    label: 'ملفات كبيرة',
-                    icon: Icons.sd_storage_rounded,
-                    color: const Color(0xFFFF7043),
-                    onTap: () => onOpenCategory(FileCategory.largeFiles),
+                    label: 'حالات واتساب',
+                    icon: Icons.downloading_rounded,
+                    color: const Color(0xFF25D366),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            WhatsappSaverScreen(rootPath: controller.rootPath),
+                      ),
+                    ),
                   ),
                   _toolItem(
                     label: 'Android/data',

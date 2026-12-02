@@ -155,6 +155,9 @@ class MainActivity : FlutterActivity() {
                         result.error("STORAGE_ERROR", e.message, null)
                     }
                 }
+                "getStorageVolumes" -> {
+                    result.success(getStorageVolumes())
+                }
                 "openFile" -> {
                     val path = call.argument<String>("path")
                     if (path == null) {
@@ -496,8 +499,9 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun getApkDetails(apkPath: String): Map<String, Any?>? {
+    private fun getApkDetails(rawPath: String): Map<String, Any?>? {
         return try {
+            val apkPath = PathResolver.toFsPath(rawPath)
             val file = File(apkPath)
             if (!file.exists()) return null
             val pm = packageManager
@@ -545,8 +549,9 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
 
-    private fun playAudio(path: String): Boolean {
+    private fun playAudio(rawPath: String): Boolean {
         return try {
+            val path = PathResolver.toFsPath(rawPath)
             stopAudio()
             audioCompleted = false
             val mp = MediaPlayer()
@@ -555,7 +560,7 @@ class MainActivity : FlutterActivity() {
             mp.prepare()
             mp.start()
             mediaPlayer = mp
-            currentAudioPath = path
+            currentAudioPath = rawPath
             true
         } catch (_: Exception) {
             false
@@ -576,11 +581,12 @@ class MainActivity : FlutterActivity() {
         return dir
     }
 
-    private fun getOrCreateVideoThumbnail(videoPath: String): String? {
+    private fun getOrCreateVideoThumbnail(rawPath: String): String? {
         return try {
+            val videoPath = PathResolver.toFsPath(rawPath)
             val file = File(videoPath)
             if (!file.exists()) return null
-            val key = "vid_${videoPath.hashCode()}_${file.lastModified()}.jpg"
+            val key = "vid_${rawPath.hashCode()}_${file.lastModified()}.jpg"
             val outFile = File(thumbsDir(), key)
             if (outFile.exists() && outFile.length() > 0) return outFile.absolutePath
 
@@ -607,11 +613,12 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun getOrCreateApkIcon(apkPath: String): String? {
+    private fun getOrCreateApkIcon(rawPath: String): String? {
         return try {
+            val apkPath = PathResolver.toFsPath(rawPath)
             val file = File(apkPath)
             if (!file.exists()) return null
-            val key = "apk_${apkPath.hashCode()}_${file.lastModified()}.png"
+            val key = "apk_${rawPath.hashCode()}_${file.lastModified()}.png"
             val outFile = File(thumbsDir(), key)
             if (outFile.exists() && outFile.length() > 0) return outFile.absolutePath
 
@@ -641,6 +648,38 @@ class MainActivity : FlutterActivity() {
         drawable.setBounds(0, 0, canvas.width, canvas.height)
         drawable.draw(canvas)
         return bitmap
+    }
+
+    private fun getStorageVolumes(): List<Map<String, Any>> {
+        val list = ArrayList<Map<String, Any>>()
+        val seen = HashSet<String>()
+        try {
+            val primary = Environment.getExternalStorageDirectory().absolutePath
+            val extDirs = getExternalFilesDirs(null)
+            for (dir in extDirs) {
+                if (dir == null) continue
+                val abs = dir.absolutePath
+                val rootPath = abs.substringBefore("/Android/data", abs)
+                if (!seen.add(rootPath)) continue
+                val rootFile = File(rootPath)
+                if (!rootFile.exists()) continue
+                val stat = StatFs(rootPath)
+                val total = stat.totalBytes
+                val free = stat.availableBytes
+                val isPrimary = rootPath == primary
+                list.add(
+                    mapOf(
+                        "rootPath" to rootPath,
+                        "label" to (if (isPrimary) "التخزين الداخلي" else "التخزين الخارجي (${rootFile.name})"),
+                        "isRemovable" to !isPrimary,
+                        "totalBytes" to total,
+                        "freeBytes" to free,
+                        "usedBytes" to (total - free)
+                    )
+                )
+            }
+        } catch (_: Exception) {}
+        return list
     }
 
     private fun hasStoragePermission(): Boolean {
@@ -676,17 +715,38 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun getMimeType(file: File): String {
-        val ext = file.extension.lowercase()
+        val cleanName = PathResolver.toCleanPath(file.name)
+        val ext = cleanName.substringAfterLast('.', "").lowercase()
         if (ext == "apk") return "application/vnd.android.package-archive"
         if (ext == "pdf") return "application/pdf"
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
         return mime ?: "*/*"
     }
 
+    private fun shareableFile(rawPath: String): File? {
+        val fsFile = PathResolver.toFsFile(rawPath)
+        if (!fsFile.exists()) return null
+        val clean = PathResolver.toCleanPath(rawPath)
+        // If inside Android/data or Android/obb, stage to cache/shared if <= 80MB so external apps without \u200b access can read URI seamlessly
+        if (fsFile.absolutePath != clean && fsFile.length() <= 80L * 1024L * 1024L) {
+            return try {
+                val sharedDir = File(cacheDir, "shared")
+                if (!sharedDir.exists()) sharedDir.mkdirs()
+                val staged = File(sharedDir, PathResolver.toCleanPath(fsFile.name))
+                if (!staged.exists() || staged.length() != fsFile.length()) {
+                    fsFile.copyTo(staged, overwrite = true)
+                }
+                staged
+            } catch (_: Exception) {
+                fsFile
+            }
+        }
+        return fsFile
+    }
+
     private fun openFile(path: String): Boolean {
         return try {
-            val file = File(path)
-            if (!file.exists()) return false
+            val file = shareableFile(path) ?: return false
             val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
             val mime = getMimeType(file)
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -704,9 +764,11 @@ class MainActivity : FlutterActivity() {
     private fun getAppsForFile(path: String): List<Map<String, Any>> {
         val list = ArrayList<Map<String, Any>>()
         try {
-            val file = File(path)
+            val file = PathResolver.toFsFile(path)
             if (!file.exists()) return list
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val dummyFile = File(cacheDir, PathResolver.toCleanPath(file.name))
+            if (!dummyFile.exists()) dummyFile.createNewFile()
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", dummyFile)
             val mime = getMimeType(file)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
@@ -749,8 +811,7 @@ class MainActivity : FlutterActivity() {
 
     private fun openFileWithApp(path: String, pkg: String, cls: String): Boolean {
         return try {
-            val file = File(path)
-            if (!file.exists()) return false
+            val file = shareableFile(path) ?: return false
             val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
             val mime = getMimeType(file)
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -771,14 +832,15 @@ class MainActivity : FlutterActivity() {
         return try {
             val uris = ArrayList<Uri>()
             for (p in paths) {
-                val f = File(p)
-                if (f.exists() && f.isFile) {
+                val f = shareableFile(p)
+                if (f != null && f.exists() && f.isFile) {
                     uris.add(FileProvider.getUriForFile(this, "$packageName.fileprovider", f))
                 }
             }
             if (uris.isEmpty()) return false
+            val firstFile = shareableFile(paths[0]) ?: File(paths[0])
             val intent = if (uris.size == 1) {
-                val mime = getMimeType(File(paths[0]))
+                val mime = getMimeType(firstFile)
                 Intent(Intent.ACTION_SEND).apply {
                     type = mime
                     putExtra(Intent.EXTRA_STREAM, uris[0])
@@ -883,7 +945,7 @@ class NativeVideoPlatformView(
         videoView.setOnErrorListener { _, _, _ -> true }
 
         if (initialPath.isNotEmpty()) {
-            videoView.setVideoPath(initialPath)
+            videoView.setVideoPath(PathResolver.toFsPath(initialPath))
         }
 
         channel.setMethodCallHandler { call, result ->
@@ -893,7 +955,7 @@ class NativeVideoPlatformView(
                     prepared = false
                     completed = false
                     videoView.stopPlayback()
-                    videoView.setVideoPath(p)
+                    videoView.setVideoPath(PathResolver.toFsPath(p))
                     result.success(true)
                 }
                 "play" -> {

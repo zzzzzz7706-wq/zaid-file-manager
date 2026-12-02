@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import '../models/file_item.dart';
 import '../services/native_channel.dart';
+import '../services/path_resolver.dart';
 import '../theme/app_theme.dart';
 
 class FileIconWidget extends StatefulWidget {
@@ -117,7 +118,7 @@ class _FileIconWidgetState extends State<FileIconWidget> {
           borderRadius: BorderRadius.circular(9),
           child: Image(
             image: ResizeImage(
-              FileImage(File(item.path)),
+              FileImage(File(PathResolver.toFsPath(item.path))),
               width: 180,
             ),
             fit: BoxFit.cover,
