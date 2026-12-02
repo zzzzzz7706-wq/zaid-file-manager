@@ -8,21 +8,28 @@ object PathResolver {
 
     fun toCleanPath(path: String): String = path.replace(cleanRegex, "")
 
+    private val restrictedRegex = Regex("/Android/(data|obb)(/|$)", RegexOption.IGNORE_CASE)
+
     private fun isAndroidRestricted(clean: String): Boolean {
         val norm = clean.replace('\\', '/')
-        return Regex("/Android/(data|obb)(/|$)", RegexOption.IGNORE_CASE).containsMatchIn(norm)
+        return restrictedRegex.containsMatchIn(norm)
     }
 
     private fun injectZw(clean: String, zw: Char): String {
-        return clean
-            .replaceFirst(Regex("/Android/data(/|$)", RegexOption.IGNORE_CASE)) { m ->
-                val tail = m.groupValues[1]
-                "/Android/${zw}data$tail"
+        val norm = clean.replace('\\', '/')
+        for (folder in arrayOf("data", "obb")) {
+            val needle = "/Android/$folder"
+            val idx = norm.indexOf(needle, ignoreCase = true)
+            if (idx >= 0) {
+                val afterIdx = idx + needle.length
+                if (afterIdx == norm.length || norm[afterIdx] == '/') {
+                    val actualPrefix = norm.substring(idx, idx + 9)
+                    val actualFolder = norm.substring(idx + 9, afterIdx)
+                    return norm.substring(0, idx) + actualPrefix + zw + actualFolder + norm.substring(afterIdx)
+                }
             }
-            .replaceFirst(Regex("/Android/obb(/|$)", RegexOption.IGNORE_CASE)) { m ->
-                val tail = m.groupValues[1]
-                "/Android/${zw}obb$tail"
-            }
+        }
+        return norm
     }
 
     fun toFsPath(rawPath: String): String {
