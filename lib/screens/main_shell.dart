@@ -77,11 +77,13 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   }
 
   void _openAnalyzer() {
+    final active = widget.controller.activeTab;
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => StorageAnalyzerScreen(
           controller: widget.controller,
+          initialPath: active.kind == TabKind.local ? active.path : null,
           onOpenFolder: (path) => widget.controller.openLocalPath(path),
         ),
       ),
