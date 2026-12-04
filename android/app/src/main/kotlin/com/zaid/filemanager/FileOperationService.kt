@@ -20,17 +20,19 @@ import androidx.core.app.NotificationCompat
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class FileOperationService : Service() {
     companion object {
-        const val CHANNEL_ID = "zaid_file_ops_channel"
+        const val CHANNEL_ID = "zaid_file_ops_v2"
         const val NOTIF_ID = 7701
         const val DONE_NOTIF_ID = 7702
         const val EXTRA_OP = "op"
         const val EXTRA_SOURCES = "sources"
         const val EXTRA_DEST = "dest"
+        const val ACTION_CANCEL_OP = "com.zaid.filemanager.ACTION_CANCEL_OP"
 
         val isCancelled = AtomicBoolean(false)
         @Volatile
@@ -56,13 +58,25 @@ class FileOperationService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CANCEL_OP) {
+            isCancelled.set(true)
+            notifManager.cancel(NOTIF_ID)
+            return START_NOT_STICKY
+        }
+
         val op = intent?.getStringExtra(EXTRA_OP) ?: "copy"
         val sources = intent?.getStringArrayListExtra(EXTRA_SOURCES) ?: arrayListOf()
         val dest = intent?.getStringExtra(EXTRA_DEST) ?: ""
         isCancelled.set(false)
 
-        val title = opTitle(op)
-        val initialNotif = buildProgressNotification(title, "جاري التحضير...", 0, true)
+        val initialNotif = buildProgressNotification(
+            op = op,
+            title = opTitle(op),
+            detailText = "جاري تحضير الملفات...",
+            subText = null,
+            percent = 0,
+            indeterminate = true
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, initialNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -77,20 +91,58 @@ class FileOperationService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun opVerb(op: String): String = when (op) {
+        "move" -> "نقل"
+        "delete" -> "حذف"
+        else -> "نسخ"
+    }
+
     private fun opTitle(op: String): String = when (op) {
-        "move" -> "جاري نقل الملفات"
-        "delete" -> "جاري حذف الملفات"
-        else -> "جاري نسخ الملفات"
+        "move" -> "نقل الملفات"
+        "delete" -> "حذف الملفات"
+        else -> "نسخ الملفات"
     }
 
     private fun opDoneTitle(op: String): String = when (op) {
-        "move" -> "تم النقل بنجاح"
-        "delete" -> "تم الحذف بنجاح"
-        else -> "تم النسخ بنجاح"
+        "move" -> "اكتمل النقل"
+        "delete" -> "اكتمل الحذف"
+        else -> "اكتمل النسخ"
+    }
+
+    private fun opSmallIcon(op: String): Int = when (op) {
+        "move" -> R.drawable.ic_stat_move
+        "delete" -> R.drawable.ic_stat_delete
+        else -> R.drawable.ic_stat_copy
+    }
+
+    private fun opColor(op: String): Int = when (op) {
+        "move" -> 0xFF00897B.toInt()
+        "delete" -> 0xFFE53935.toInt()
+        else -> 0xFF1B74E4.toInt()
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes <= 0L) return "0 B"
+        val units = arrayOf("B", "KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
+        var idx = 0
+        while (value >= 1024.0 && idx < units.size - 1) {
+            value /= 1024.0
+            idx++
+        }
+        if (idx == 0) return "$bytes B"
+        val fmt = if (value >= 100.0) "%.0f %s" else if (value >= 10.0) "%.1f %s" else "%.2f %s"
+        return String.format(Locale.US, fmt, value, units[idx])
+    }
+
+    private fun truncateMiddle(name: String, maxLen: Int = 28): String {
+        if (name.length <= maxLen) return name
+        val tailLen = 9
+        val headLen = (maxLen - tailLen - 1).coerceAtLeast(6)
+        return name.substring(0, headLen) + "…" + name.substring(name.length - tailLen)
     }
 
     private fun runOperation(op: String, sources: List<String>, destDir: String) {
-        val title = opTitle(op)
         var totalBytes = 0L
         var totalItems = 0
 
@@ -108,20 +160,50 @@ class FileOperationService : Service() {
 
         var doneBytes = 0L
         var doneItems = 0
+        val startTimeMs = System.currentTimeMillis()
         var lastNotifTime = 0L
 
         fun report(currentName: String, force: Boolean = false) {
             val now = System.currentTimeMillis()
-            if (!force && now - lastNotifTime < 180) return
+            if (!force && now - lastNotifTime < 220) return
             lastNotifTime = now
-            val pct = if (totalBytes > 0) {
+            val pct = if (totalBytes > 0 && op != "delete") {
                 ((doneBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
             } else {
                 ((doneItems * 100) / totalItems).coerceIn(0, 100)
             }
+            val elapsedMs = (now - startTimeMs).coerceAtLeast(1L)
+            val speedBps = if (doneBytes > 0 && elapsedMs >= 250 && op != "delete") {
+                (doneBytes * 1000L) / elapsedMs
+            } else 0L
+
+            val notifTitle = if (currentName.isNotEmpty()) {
+                "${opVerb(op)}: ${truncateMiddle(currentName, 28)}"
+            } else {
+                opTitle(op)
+            }
+
+            val detailLine = if (op == "delete") {
+                "تم حذف ${doneItems.coerceAtMost(totalItems)} من $totalItems عنصر"
+            } else if (totalBytes > 0L) {
+                val sizePart = "${formatBytes(doneBytes)} / ${formatBytes(totalBytes)}"
+                val speedPart = if (speedBps > 0L) " • ${formatBytes(speedBps)}/s" else ""
+                val countPart = if (totalItems > 1) " • (${doneItems.coerceAtMost(totalItems)}/$totalItems)" else ""
+                "$sizePart$speedPart$countPart"
+            } else {
+                "العنصر ${doneItems.coerceAtMost(totalItems)} من $totalItems"
+            }
+
             notifManager.notify(
                 NOTIF_ID,
-                buildProgressNotification(title, "$currentName ($pct%)", pct, false)
+                buildProgressNotification(
+                    op = op,
+                    title = notifTitle,
+                    detailText = detailLine,
+                    subText = "$pct%",
+                    percent = pct,
+                    indeterminate = false
+                )
             )
             emitProgress(
                 mapOf(
@@ -131,6 +213,7 @@ class FileOperationService : Service() {
                     "totalBytes" to totalBytes,
                     "doneItems" to doneItems,
                     "totalItems" to totalItems,
+                    "speedBps" to speedBps,
                     "percent" to pct,
                     "isDone" to false,
                     "cancelled" to false
@@ -210,20 +293,37 @@ class FileOperationService : Service() {
                 "totalBytes" to totalBytes,
                 "doneItems" to doneItems,
                 "totalItems" to totalItems,
+                "speedBps" to 0L,
                 "percent" to if (cancelled) 0 else 100,
                 "isDone" to true,
                 "cancelled" to cancelled
             )
         )
 
-        val doneMsg = if (cancelled) "تم إلغاء العملية" else "${opDoneTitle(op)} ($doneItems عنصر)"
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        val launchPi = PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val doneTitle = if (cancelled) "تم إلغاء العملية" else opDoneTitle(op)
+        val doneDetail = when {
+            cancelled -> "تم إيقاف العملية"
+            op == "delete" -> "تم حذف $doneItems عنصر بنجاح"
+            totalBytes > 0L -> "تم ${opVerb(op)} $doneItems عنصر (${formatBytes(doneBytes)})"
+            else -> "تم ${opVerb(op)} $doneItems عنصر بنجاح"
+        }
         notifManager.notify(
             DONE_NOTIF_ID,
             NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle("مدير الملفات")
-                .setContentText(doneMsg)
+                .setSmallIcon(if (cancelled) R.drawable.ic_stat_delete else R.drawable.ic_stat_done)
+                .setColor(if (cancelled) 0xFF757575.toInt() else 0xFF2E7D32.toInt())
+                .setContentTitle(doneTitle)
+                .setContentText(doneDetail)
+                .setContentIntent(launchPi)
                 .setAutoCancel(true)
+                .setTimeoutAfter(8000L)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
         )
@@ -400,28 +500,49 @@ class FileOperationService : Service() {
     }
 
     private fun buildProgressNotification(
+        op: String,
         title: String,
-        text: String,
+        detailText: String,
+        subText: String?,
         percent: Int,
         indeterminate: Boolean
     ): Notification {
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-        val pi = PendingIntent.getActivity(
+        val launchPi = PendingIntent.getActivity(
             this,
             0,
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+        val cancelIntent = Intent(this, FileOperationService::class.java).apply {
+            action = ACTION_CANCEL_OP
+        }
+        val cancelPi = PendingIntent.getService(
+            this,
+            1,
+            cancelIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(opSmallIcon(op))
+            .setColor(opColor(op))
             .setContentTitle(title)
-            .setContentText(text)
+            .setContentText(detailText)
             .setProgress(100, percent, indeterminate)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(pi)
+            .setShowWhen(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(launchPi)
+            .addAction(0, "إلغاء", cancelPi)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
+
+        if (!subText.isNullOrEmpty()) {
+            builder.setSubText(subText)
+        }
+        return builder.build()
     }
 
     private fun createChannel() {
@@ -430,7 +551,10 @@ class FileOperationService : Service() {
                 CHANNEL_ID,
                 "عمليات الملفات (نسخ / نقل / حذف)",
                 NotificationManager.IMPORTANCE_LOW
-            )
+            ).apply {
+                description = "شريط تقدم عمليات النسخ والنقل والحذف في الخلفية"
+                setShowBadge(false)
+            }
             notifManager.createNotificationChannel(ch)
         }
     }

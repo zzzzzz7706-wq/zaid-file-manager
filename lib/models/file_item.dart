@@ -178,6 +178,10 @@ class FileItem {
 }
 
 class FormatUtils {
+  static final RegExp _arabicRegex = RegExp(r'[\u0600-\u06FF]');
+
+  static bool hasArabic(String input) => _arabicRegex.hasMatch(input);
+
   static String toEnglishDigits(String input) {
     const ar = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
     const fa = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];

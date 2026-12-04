@@ -412,9 +412,19 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   Widget _buildMiniProgressBar(BuildContext context, FileManagerController c) {
     final op = c.activeOp!;
-    final primary = Theme.of(context).colorScheme.primary;
+    final opColor = op.op == 'delete'
+        ? const Color(0xFFE53935)
+        : op.op == 'move'
+            ? const Color(0xFF00897B)
+            : Theme.of(context).colorScheme.primary;
+    final opIcon = op.op == 'delete'
+        ? Icons.delete_sweep_rounded
+        : op.op == 'move'
+            ? Icons.drive_file_move_rounded
+            : Icons.file_copy_rounded;
+
     return Material(
-      color: primary.withValues(alpha: 0.14),
+      color: opColor.withValues(alpha: 0.14),
       child: InkWell(
         onTap: () => c.expandActiveOp(),
         child: Padding(
@@ -424,28 +434,29 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             children: [
               Row(
                 children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: primary),
-                  ),
-                  const SizedBox(width: 10),
+                  Icon(opIcon, size: 18, color: opColor),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '${op.title} ${op.currentFile}',
+                      '${op.title}: ${op.currentFile}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                           fontSize: 12.5, fontWeight: FontWeight.bold),
                     ),
                   ),
+                  if (op.speedBps > 0 && op.op != 'delete') ...[
+                    Text(
+                      '${FormatUtils.formatSize(op.speedBps)}/s  •  ',
+                      style: const TextStyle(fontSize: 11.5, color: Colors.grey),
+                    ),
+                  ],
                   Text(
                     '${op.percent}%',
                     style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.bold,
-                        color: primary),
+                        color: opColor),
                   ),
                 ],
               ),
@@ -454,6 +465,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                 borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
                   value: op.percent / 100.0,
+                  color: opColor,
                   minHeight: 4,
                 ),
               ),
@@ -466,13 +478,24 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   Widget _buildProgressOverlay(BuildContext context, FileManagerController c) {
     final op = c.activeOp!;
-    final primary = Theme.of(context).colorScheme.primary;
+    final opColor = op.op == 'delete'
+        ? const Color(0xFFE53935)
+        : op.op == 'move'
+            ? const Color(0xFF00897B)
+            : Theme.of(context).colorScheme.primary;
+    final opIcon = op.op == 'delete'
+        ? Icons.delete_sweep_rounded
+        : op.op == 'move'
+            ? Icons.drive_file_move_rounded
+            : Icons.file_copy_rounded;
+
     return Container(
       color: Colors.black54,
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Card(
         elevation: 8,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -480,28 +503,36 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    op.title,
-                    style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.bold),
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: opColor.withValues(alpha: 0.14),
+                    child: Icon(opIcon, color: opColor, size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      op.title,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
                   ),
                   Text(
                     '${op.percent}%',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
-                      color: primary,
+                      color: opColor,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               ClipRRect(
                 borderRadius: BorderRadius.circular(6),
                 child: LinearProgressIndicator(
                   value: op.percent / 100.0,
+                  color: opColor,
                   minHeight: 8,
                 ),
               ),
@@ -510,9 +541,12 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                 op.currentFile,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                textDirection: FormatUtils.hasArabic(op.currentFile)
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
                 style: const TextStyle(fontSize: 13),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 6),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -520,9 +554,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                     'العناصر: ${op.doneItems} / ${op.totalItems}',
                     style: const TextStyle(fontSize: 12, color: Colors.grey),
                   ),
-                  if (op.totalBytes > 0)
+                  if (op.totalBytes > 0 && op.op != 'delete')
                     Text(
-                      '${FormatUtils.formatSize(op.doneBytes)} / ${FormatUtils.formatSize(op.totalBytes)}',
+                      '${FormatUtils.formatSize(op.doneBytes)} / ${FormatUtils.formatSize(op.totalBytes)}${op.speedBps > 0 ? ' • ${FormatUtils.formatSize(op.speedBps)}/s' : ''}',
+                      textDirection: TextDirection.ltr,
                       style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                 ],

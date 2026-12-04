@@ -19,6 +19,7 @@ class FileOpProgress {
   final int totalBytes;
   final int doneItems;
   final int totalItems;
+  final int speedBps;
   final int percent;
   final bool isDone;
   final bool cancelled;
@@ -30,6 +31,7 @@ class FileOpProgress {
     required this.totalBytes,
     required this.doneItems,
     required this.totalItems,
+    this.speedBps = 0,
     required this.percent,
     required this.isDone,
     required this.cancelled,
@@ -38,11 +40,11 @@ class FileOpProgress {
   String get title {
     switch (op) {
       case 'move':
-        return 'جاري نقل الملفات...';
+        return 'جاري نقل الملفات';
       case 'delete':
-        return 'جاري حذف الملفات...';
+        return 'جاري حذف الملفات';
       default:
-        return 'جاري نسخ الملفات...';
+        return 'جاري نسخ الملفات';
     }
   }
 }
@@ -160,6 +162,7 @@ class FileManagerController extends ChangeNotifier {
           totalBytes: (data['totalBytes'] as num?)?.toInt() ?? 0,
           doneItems: (data['doneItems'] as num?)?.toInt() ?? 0,
           totalItems: (data['totalItems'] as num?)?.toInt() ?? 1,
+          speedBps: (data['speedBps'] as num?)?.toInt() ?? 0,
           percent: (data['percent'] as num?)?.toInt() ?? 0,
           isDone: false,
           cancelled: data['cancelled'] as bool? ?? false,

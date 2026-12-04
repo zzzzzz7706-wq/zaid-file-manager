@@ -1,7 +1,7 @@
 name: zaid_file_manager
 description: "مدير ملفات متكامل وسريع وخفيف مستوحى من ES File Explorer بلغة Flutter."
 publish_to: 'none'
-version: 1.7.0+8
+version: 1.8.0+9
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

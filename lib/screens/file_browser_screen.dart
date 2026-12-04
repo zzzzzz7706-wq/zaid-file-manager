@@ -629,13 +629,13 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     switch (c.viewMode) {
       case ViewMode.largeIcons:
         return _buildGrid(context, items,
-            crossAxisCount: 3, iconSize: 84, fontSize: 13.5);
+            crossAxisCount: 3, iconSize: 82, fontSize: 12.8);
       case ViewMode.mediumIcons:
         return _buildGrid(context, items,
-            crossAxisCount: 4, iconSize: 70, fontSize: 12);
+            crossAxisCount: 4, iconSize: 68, fontSize: 11.8);
       case ViewMode.smallIcons:
         return _buildGrid(context, items,
-            crossAxisCount: 5, iconSize: 54, fontSize: 10.8);
+            crossAxisCount: 5, iconSize: 52, fontSize: 10.5);
       case ViewMode.largeList:
         return _buildList(context, items,
             iconSize: 56, showDetails: false, dense: false);
@@ -670,18 +670,18 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
     final isSeasonal = c.themePreset != AppThemePreset.esClassic;
     final nameColor = isDark ? Colors.white : const Color(0xFF0A0A0A);
 
+    final scaledFont = MediaQuery.textScalerOf(context).scale(fontSize);
+    final labelHeight = (scaledFont * 3.10).ceilToDouble() + 4.0;
+    final mainExtent = 6.0 + iconSize + 5.0 + labelHeight + 5.0;
+
     return GridView.builder(
       controller: _scrollController,
       padding: const EdgeInsets.fromLTRB(6, 6, 6, 28),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
-        mainAxisSpacing: 4,
+        mainAxisSpacing: 6,
         crossAxisSpacing: 4,
-        childAspectRatio: crossAxisCount == 3
-            ? 0.80
-            : crossAxisCount == 4
-                ? 0.74
-                : 0.68,
+        mainAxisExtent: mainExtent,
       ),
       itemCount: items.length,
       itemBuilder: (context, idx) {
@@ -700,8 +700,13 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                     : Colors.white.withValues(alpha: 0.78))
                 : null;
 
+        final displayName = FormatUtils.toEnglishDigits(item.name);
+        final nameDir = FormatUtils.hasArabic(displayName)
+            ? TextDirection.rtl
+            : TextDirection.ltr;
+
         Widget tileContent = Container(
-          padding: const EdgeInsets.fromLTRB(3, 6, 3, 4),
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 5),
           decoration: BoxDecoration(
             color: tileBg,
             borderRadius: BorderRadius.circular(11),
@@ -764,19 +769,23 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                     ),
                 ],
               ),
-              const SizedBox(height: 4),
-              Expanded(
-                child: Text(
-                  FormatUtils.toEnglishDigits(item.name),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: fontSize,
-                    fontWeight: FontWeight.w700,
-                    color: nameColor,
-                    height: 1.16,
-                  ),
+              const SizedBox(height: 5),
+              Text(
+                displayName,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textDirection: nameDir,
+                textAlign: TextAlign.center,
+                strutStyle: StrutStyle(
+                  fontSize: fontSize,
+                  height: 1.26,
+                  forceStrutHeight: true,
+                ),
+                style: TextStyle(
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w700,
+                  color: nameColor,
+                  height: 1.26,
                 ),
               ),
             ],
@@ -902,6 +911,10 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
       itemBuilder: (context, idx) {
         final item = items[idx];
         final selected = c.selectedPaths.contains(item.path);
+        final displayName = FormatUtils.toEnglishDigits(item.name);
+        final nameDir = FormatUtils.hasArabic(displayName)
+            ? TextDirection.rtl
+            : TextDirection.ltr;
         Widget row = ListTile(
           dense: dense,
           selected: selected,
@@ -911,14 +924,18 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
             size: iconSize,
             folderColor: folderColor,
           ),
-          title: Text(
-            FormatUtils.toEnglishDigits(item.name),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: dense ? 14.5 : 16,
-              fontWeight: FontWeight.w700,
-              color: nameColor,
+          title: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textDirection: nameDir,
+              style: TextStyle(
+                fontSize: dense ? 14.5 : 16,
+                fontWeight: FontWeight.w700,
+                color: nameColor,
+              ),
             ),
           ),
           subtitle: showDetails
