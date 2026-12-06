@@ -28,8 +28,15 @@ class CategoryScreen extends StatefulWidget {
 
 class _CategoryScreenState extends State<CategoryScreen> {
   List<FileItem> _files = [];
-  List<InstalledAppInfo> _installedApps = [];
-  bool _loading = true;
+  List<InstalledAppInfo> _userApps = [];
+  List<InstalledAppInfo> _systemApps = [];
+
+  bool _loadingFiles = true;
+  bool _loadingApps = true;
+  bool _searchingApps = false;
+  String _appQuery = '';
+  final TextEditingController _appSearchCtrl = TextEditingController();
+  final Set<String> _backingUpPackages = {};
 
   String get _title {
     switch (widget.category) {
@@ -55,25 +62,73 @@ class _CategoryScreenState extends State<CategoryScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _load(forceRefresh: false);
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
+  @override
+  void dispose() {
+    _appSearchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _applyInstalledApps(List<InstalledAppInfo> allApps) {
+    final users = <InstalledAppInfo>[];
+    final systems = <InstalledAppInfo>[];
+    for (final app in allApps) {
+      if (app.isSystemApp) {
+        systems.add(app);
+      } else {
+        users.add(app);
+      }
+    }
+    _userApps = users;
+    _systemApps = systems;
+  }
+
+  Future<void> _load({bool forceRefresh = false}) async {
+    if (widget.category == FileCategory.apps) {
+      final cachedApps = NativeChannel.cachedInstalledApps;
+      if (!forceRefresh && cachedApps != null) {
+        _applyInstalledApps(cachedApps);
+        _loadingApps = false;
+      } else {
+        setState(() => _loadingApps = true);
+      }
+      setState(() => _loadingFiles = true);
+
+      // Load installed apps & APK files concurrently in the background without blocking each other
+      NativeChannel.getInstalledApps(forceRefresh: forceRefresh).then((apps) {
+        if (!mounted) return;
+        setState(() {
+          _applyInstalledApps(apps);
+          _loadingApps = false;
+        });
+      });
+
+      AnalyzerService.scanCategory(
+        widget.controller.rootPath,
+        widget.category,
+        ignoreNomedia: widget.controller.ignoreNomedia,
+      ).then((files) {
+        if (!mounted) return;
+        setState(() {
+          _files = files;
+          _loadingFiles = false;
+        });
+      });
+      return;
+    }
+
+    setState(() => _loadingFiles = true);
     final files = await AnalyzerService.scanCategory(
       widget.controller.rootPath,
       widget.category,
       ignoreNomedia: widget.controller.ignoreNomedia,
     );
-    List<InstalledAppInfo> apps = [];
-    if (widget.category == FileCategory.apps) {
-      apps = await NativeChannel.getInstalledApps();
-    }
     if (mounted) {
       setState(() {
         _files = files;
-        _installedApps = apps;
-        _loading = false;
+        _loadingFiles = false;
       });
     }
   }
@@ -81,7 +136,8 @@ class _CategoryScreenState extends State<CategoryScreen> {
   Future<void> _openFile(FileItem item, int index) async {
     widget.controller.recordHistory(item.path);
     if (item.isImage) {
-      final imagePaths = _files.where((e) => e.isImage).map((e) => e.path).toList();
+      final imagePaths =
+          _files.where((e) => e.isImage).map((e) => e.path).toList();
       final imgIdx = imagePaths.indexOf(item.path);
       await Navigator.push(
         context,
@@ -93,7 +149,8 @@ class _CategoryScreenState extends State<CategoryScreen> {
         ),
       );
     } else if (item.isAudio) {
-      final audioPaths = _files.where((e) => e.isAudio).map((e) => e.path).toList();
+      final audioPaths =
+          _files.where((e) => e.isAudio).map((e) => e.path).toList();
       final audIdx = audioPaths.indexOf(item.path);
       await Navigator.push(
         context,
@@ -105,7 +162,8 @@ class _CategoryScreenState extends State<CategoryScreen> {
         ),
       );
     } else if (item.isVideo) {
-      final videoPaths = _files.where((e) => e.isVideo).map((e) => e.path).toList();
+      final videoPaths =
+          _files.where((e) => e.isVideo).map((e) => e.path).toList();
       final vidIdx = videoPaths.indexOf(item.path);
       await Navigator.push(
         context,
@@ -138,20 +196,24 @@ class _CategoryScreenState extends State<CategoryScreen> {
     }
   }
 
-  Future<void> _backupApk(InstalledAppInfo app) async {
+  Future<void> _backupSmartApp(InstalledAppInfo app) async {
+    if (_backingUpPackages.contains(app.packageName)) return;
+    setState(() => _backingUpPackages.add(app.packageName));
     try {
-      final backupDir =
-          Directory(p.join(widget.controller.rootPath, 'Backups', 'Apps'));
-      if (!await backupDir.exists()) {
-        await backupDir.create(recursive: true);
-      }
-      final safeName =
-          app.name.replaceAll(RegExp(r'[^\w\u0600-\u06FF\-\.]'), '_');
-      final dest = p.join(backupDir.path, '${safeName}_${app.versionName}.apk');
-      await File(app.apkPath).copy(dest);
-      if (mounted) {
+      final backupDir = p.join(widget.controller.rootPath, 'Backups', 'Apps');
+      final savedPath = await NativeChannel.backupApp(
+        packageName: app.packageName,
+        destDir: backupDir,
+      );
+      if (mounted && savedPath != null && savedPath.isNotEmpty) {
+        final fileName = p.basename(savedPath);
+        final formatLabel = app.isSplitApk ? 'APKS (مجمّع)' : 'APK';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تم نسخ APK إلى Backups/Apps/${p.basename(dest)}')),
+          SnackBar(
+            content: Text(
+              'تم النسخ الاحتياطي بصيغة $formatLabel إلى Backups/Apps/$fileName',
+            ),
+          ),
         );
       }
     } catch (e) {
@@ -160,35 +222,107 @@ class _CategoryScreenState extends State<CategoryScreen> {
           SnackBar(content: Text('تعذر نسخ التطبيق: $e')),
         );
       }
+    } finally {
+      if (mounted) {
+        setState(() => _backingUpPackages.remove(app.packageName));
+      }
     }
+  }
+
+  List<InstalledAppInfo> _filterApps(List<InstalledAppInfo> source) {
+    final q = _appQuery.trim().toLowerCase();
+    if (q.isEmpty) return source;
+    return source
+        .where((a) =>
+            a.name.toLowerCase().contains(q) ||
+            a.packageName.toLowerCase().contains(q))
+        .toList();
   }
 
   @override
   Widget build(BuildContext context) {
     if (widget.category == FileCategory.apps) {
+      final filteredUser = _filterApps(_userApps);
+      final filteredSystem = _filterApps(_systemApps);
+
       return DefaultTabController(
-        length: 2,
+        length: 3,
         child: Scaffold(
           appBar: AppBar(
-            title: Text(_title),
-            bottom: const TabBar(
+            title: _searchingApps
+                ? TextField(
+                    controller: _appSearchCtrl,
+                    autofocus: true,
+                    style: const TextStyle(color: Colors.white),
+                    cursorColor: Colors.white,
+                    decoration: const InputDecoration(
+                      hintText: 'ابحث باسم التطبيق أو الحزمة...',
+                      hintStyle: TextStyle(color: Colors.white70, fontSize: 14),
+                      border: InputBorder.none,
+                    ),
+                    onChanged: (v) => setState(() => _appQuery = v),
+                  )
+                : Text(_title),
+            actions: [
+              IconButton(
+                icon: Icon(_searchingApps
+                    ? Icons.close_rounded
+                    : Icons.search_rounded),
+                tooltip: 'بحث في التطبيقات',
+                onPressed: () {
+                  setState(() {
+                    _searchingApps = !_searchingApps;
+                    if (!_searchingApps) {
+                      _appQuery = '';
+                      _appSearchCtrl.clear();
+                    }
+                  });
+                },
+              ),
+              IconButton(
+                icon: const Icon(Icons.refresh_rounded),
+                tooltip: 'تحديث القائمة',
+                onPressed: () => _load(forceRefresh: true),
+              ),
+            ],
+            bottom: TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
               labelColor: Colors.white,
               unselectedLabelColor: Colors.white70,
               indicatorColor: Colors.white,
               tabs: [
-                Tab(text: 'التطبيقات المثبتة'),
-                Tab(text: 'ملفات APK'),
+                Tab(
+                  text: _loadingApps
+                      ? 'تطبيقات المستخدم'
+                      : 'تطبيقات المستخدم (${filteredUser.length})',
+                ),
+                Tab(
+                  text: _loadingApps
+                      ? 'تطبيقات النظام'
+                      : 'تطبيقات النظام (${filteredSystem.length})',
+                ),
+                Tab(
+                  text: _loadingFiles
+                      ? 'ملفات APK'
+                      : 'ملفات APK (${_files.length})',
+                ),
               ],
             ),
           ),
-          body: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : TabBarView(
-                  children: [
-                    _buildInstalledAppsList(),
-                    _buildFileList(),
-                  ],
-                ),
+          body: TabBarView(
+            children: [
+              _loadingApps
+                  ? const Center(child: CircularProgressIndicator())
+                  : _buildAppsList(filteredUser, isSystemTab: false),
+              _loadingApps
+                  ? const Center(child: CircularProgressIndicator())
+                  : _buildAppsList(filteredSystem, isSystemTab: true),
+              _loadingFiles
+                  ? const Center(child: CircularProgressIndicator())
+                  : _buildFileList(),
+            ],
+          ),
         ),
       );
     }
@@ -199,11 +333,11 @@ class _CategoryScreenState extends State<CategoryScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
-            onPressed: _load,
+            onPressed: () => _load(forceRefresh: true),
           ),
         ],
       ),
-      body: _loading
+      body: _loadingFiles
           ? const Center(child: CircularProgressIndicator())
           : widget.category == FileCategory.images
               ? _buildImagesGrid()
@@ -254,7 +388,11 @@ class _CategoryScreenState extends State<CategoryScreen> {
         final item = _files[idx];
         return ListTile(
           leading: FileIconWidget(item: item, size: 42),
-          title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          title: Text(
+            FormatUtils.toEnglishDigits(item.name),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
           subtitle: Text(
             '${FormatUtils.formatSize(item.size)}  •  ${FormatUtils.formatShortDate(item.modified)}',
             style: const TextStyle(fontSize: 12),
@@ -268,7 +406,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
                 await widget.controller.openLocalPath(p.dirname(item.path));
               } else if (val == 'delete') {
                 await widget.controller.deletePaths([item.path]);
-                await _load();
+                await _load(forceRefresh: true);
               }
             },
             itemBuilder: (_) => const [
@@ -283,49 +421,110 @@ class _CategoryScreenState extends State<CategoryScreen> {
     );
   }
 
-  Widget _buildInstalledAppsList() {
-    if (_installedApps.isEmpty) {
-      return const Center(child: Text('لا توجد تطبيقات مستخدم'));
+  Widget _buildAppsList(
+    List<InstalledAppInfo> apps, {
+    required bool isSystemTab,
+  }) {
+    if (apps.isEmpty) {
+      return Center(
+        child: Text(
+          isSystemTab ? 'لا توجد تطبيقات نظام مطابقة' : 'لا توجد تطبيقات مستخدم مطابقة',
+          style: const TextStyle(color: Colors.grey),
+        ),
+      );
     }
+
     return ListView.separated(
-      itemCount: _installedApps.length,
+      itemCount: apps.length,
       separatorBuilder: (_, __) => const Divider(height: 1),
       itemBuilder: (context, idx) {
-        final app = _installedApps[idx];
+        final app = apps[idx];
+        final isBackingUp = _backingUpPackages.contains(app.packageName);
+        final formatTag = app.isSplitApk ? 'APKS' : 'APK';
+
         return ListTile(
-          leading: Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: const Color(0xFF00BFA5).withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(Icons.android_rounded, color: Color(0xFF00BFA5)),
+          leading: LazyAppIcon(packageName: app.packageName, size: 42),
+          title: Text(
+            FormatUtils.toEnglishDigits(app.name),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
           ),
-          title: Text(app.name, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
-            'v${app.versionName} • ${FormatUtils.formatSize(app.sizeBytes)}',
-            style: const TextStyle(fontSize: 12),
+            FormatUtils.toEnglishDigits(
+              'v${app.versionName} • ${FormatUtils.formatSize(app.sizeBytes)} • $formatTag',
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11.8),
           ),
-          trailing: PopupMenuButton<String>(
-            onSelected: (val) async {
-              if (val == 'open') {
-                await NativeChannel.openApp(app.packageName);
-              } else if (val == 'backup') {
-                await _backupApk(app);
-              } else if (val == 'share') {
-                await NativeChannel.shareFiles([app.apkPath]);
-              } else if (val == 'uninstall') {
-                await NativeChannel.uninstallApp(app.packageName);
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'open', child: Text('فتح التطبيق')),
-              PopupMenuItem(value: 'backup', child: Text('استخراج APK (نسخ احتياطي)')),
-              PopupMenuItem(value: 'share', child: Text('مشاركة APK')),
-              PopupMenuItem(value: 'uninstall', child: Text('إلغاء التثبيت')),
-            ],
-          ),
+          trailing: isBackingUp
+              ? const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2.2),
+                  ),
+                )
+              : PopupMenuButton<String>(
+                  onSelected: (val) async {
+                    if (val == 'open') {
+                      await NativeChannel.openApp(app.packageName);
+                    } else if (val == 'backup') {
+                      await _backupSmartApp(app);
+                    } else if (val == 'share') {
+                      if (app.isSplitApk) {
+                        final backupDir = p.join(
+                            widget.controller.rootPath, 'Backups', 'Apps');
+                        setState(() => _backingUpPackages.add(app.packageName));
+                        try {
+                          final bundlePath = await NativeChannel.backupApp(
+                            packageName: app.packageName,
+                            destDir: backupDir,
+                          );
+                          if (bundlePath != null && bundlePath.isNotEmpty) {
+                            await NativeChannel.shareFiles([bundlePath]);
+                          }
+                        } finally {
+                          if (mounted) {
+                            setState(
+                                () => _backingUpPackages.remove(app.packageName));
+                          }
+                        }
+                      } else {
+                        await NativeChannel.shareFiles([app.apkPath]);
+                      }
+                    } else if (val == 'uninstall') {
+                      await NativeChannel.uninstallApp(app.packageName);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'open',
+                      child: Text('فتح التطبيق'),
+                    ),
+                    PopupMenuItem(
+                      value: 'backup',
+                      child: Text(
+                        app.isSplitApk
+                            ? 'نسخ احتياطي مجمّع (.apks)'
+                            : 'نسخ احتياطي (.apk)',
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'share',
+                      child: Text(
+                        app.isSplitApk ? 'مشاركة حزمة (.apks)' : 'مشاركة (.apk)',
+                      ),
+                    ),
+                    if (!isSystemTab)
+                      const PopupMenuItem(
+                        value: 'uninstall',
+                        child: Text('إلغاء التثبيت'),
+                      ),
+                  ],
+                ),
           onTap: () => NativeChannel.openApp(app.packageName),
         );
       },

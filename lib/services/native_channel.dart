@@ -1,11 +1,43 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../models/file_item.dart';
+import 'path_resolver.dart';
 
 class NativeChannel {
   static const MethodChannel _channel =
       MethodChannel('com.zaid.filemanager/native');
 
+  static const String noAppSentinel = '__none__';
+
   static final Map<String, String?> _thumbCache = {};
+  static final Map<String, Future<String?>> _pendingIconFutures = {};
+  static List<InstalledAppInfo>? _installedAppsCache;
+  static Future<List<InstalledAppInfo>>? _installedAppsInFlight;
+
+  static final ValueNotifier<int> folderLinksVersion = ValueNotifier<int>(0);
+  static final Map<String, String> _folderAppLinks = {};
+
+  static void setAllFolderAppLinks(Map<String, String> links) {
+    _folderAppLinks
+      ..clear()
+      ..addAll(links);
+    folderLinksVersion.value++;
+  }
+
+  static void updateFolderAppLink(String folderPath, String? value) {
+    final clean = PathResolver.toCleanPath(folderPath);
+    if (value == null || value.isEmpty) {
+      _folderAppLinks.remove(clean);
+    } else {
+      _folderAppLinks[clean] = value;
+    }
+    folderLinksVersion.value++;
+  }
+
+  static String? getFolderAppLink(String folderPath) =>
+      _folderAppLinks[PathResolver.toCleanPath(folderPath)];
+
+  static List<InstalledAppInfo>? get cachedInstalledApps => _installedAppsCache;
 
   static Future<bool> hasStoragePermission() async {
     try {
@@ -76,23 +108,89 @@ class NativeChannel {
     }
   }
 
-  static Future<List<InstalledAppInfo>> getInstalledApps() async {
-    try {
-      final raw = await _channel.invokeListMethod<dynamic>('getInstalledApps');
-      if (raw == null) return [];
-      return raw.map((e) {
-        final m = Map<String, dynamic>.from(e as Map);
-        return InstalledAppInfo(
-          name: m['name'] as String? ?? '',
-          packageName: m['packageName'] as String? ?? '',
-          versionName: m['versionName'] as String? ?? '',
-          apkPath: m['apkPath'] as String? ?? '',
-          sizeBytes: (m['sizeBytes'] as num?)?.toInt() ?? 0,
-        );
-      }).toList();
-    } catch (_) {
-      return [];
+  static Future<List<InstalledAppInfo>> getInstalledApps({
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh && _installedAppsCache != null) {
+      return _installedAppsCache!;
     }
+    if (!forceRefresh && _installedAppsInFlight != null) {
+      return _installedAppsInFlight!;
+    }
+
+    final future = () async {
+      try {
+        final raw =
+            await _channel.invokeListMethod<dynamic>('getInstalledApps');
+        if (raw == null) return <InstalledAppInfo>[];
+        final list = raw.map((e) {
+          final m = Map<String, dynamic>.from(e as Map);
+          final splitsRaw = m['splitApkPaths'] as List<dynamic>?;
+          final splits = splitsRaw
+                  ?.map((s) => s.toString())
+                  .where((s) => s.isNotEmpty)
+                  .toList() ??
+              const <String>[];
+          return InstalledAppInfo(
+            name: m['name'] as String? ?? '',
+            packageName: m['packageName'] as String? ?? '',
+            versionName: m['versionName'] as String? ?? '',
+            apkPath: m['apkPath'] as String? ?? '',
+            splitApkPaths: splits,
+            sizeBytes: (m['sizeBytes'] as num?)?.toInt() ?? 0,
+            isSystemApp: m['isSystemApp'] as bool? ?? false,
+          );
+        }).toList();
+        _installedAppsCache = list;
+        return list;
+      } catch (_) {
+        return _installedAppsCache ?? <InstalledAppInfo>[];
+      } finally {
+        _installedAppsInFlight = null;
+      }
+    }();
+
+    _installedAppsInFlight = future;
+    return future;
+  }
+
+  static String? getCachedPackageIcon(String packageName) =>
+      _thumbCache['pkg_icon_$packageName'];
+
+  static Future<String?> getPackageIcon(String packageName) async {
+    if (packageName.isEmpty) return null;
+    final key = 'pkg_icon_$packageName';
+    if (_thumbCache.containsKey(key)) return _thumbCache[key];
+    if (_pendingIconFutures.containsKey(key)) return _pendingIconFutures[key]!;
+
+    final fut = () async {
+      try {
+        final res = await _channel.invokeMethod<String>(
+          'getAppIcon',
+          {'packageName': packageName},
+        );
+        _thumbCache[key] = res;
+        return res;
+      } catch (_) {
+        _thumbCache[key] = null;
+        return null;
+      } finally {
+        _pendingIconFutures.remove(key);
+      }
+    }();
+
+    _pendingIconFutures[key] = fut;
+    return fut;
+  }
+
+  static Future<String?> backupApp({
+    required String packageName,
+    required String destDir,
+  }) async {
+    return _channel.invokeMethod<String>('backupApp', {
+      'packageName': packageName,
+      'destDir': destDir,
+    });
   }
 
   static Future<bool> openApp(String packageName) async {

@@ -5,6 +5,89 @@ import '../services/native_channel.dart';
 import '../services/path_resolver.dart';
 import '../theme/app_theme.dart';
 
+class LazyAppIcon extends StatefulWidget {
+  final String packageName;
+  final double size;
+  final double borderRadius;
+
+  const LazyAppIcon({
+    super.key,
+    required this.packageName,
+    this.size = 42,
+    this.borderRadius = 10,
+  });
+
+  @override
+  State<LazyAppIcon> createState() => _LazyAppIconState();
+}
+
+class _LazyAppIconState extends State<LazyAppIcon> {
+  String? _iconPath;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadIcon();
+  }
+
+  @override
+  void didUpdateWidget(covariant LazyAppIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.packageName != widget.packageName) {
+      _iconPath = null;
+      _loadIcon();
+    }
+  }
+
+  void _loadIcon() {
+    final pkg = widget.packageName;
+    if (pkg.isEmpty) return;
+    final cached = NativeChannel.getCachedPackageIcon(pkg);
+    if (cached != null) {
+      _iconPath = cached;
+      return;
+    }
+    NativeChannel.getPackageIcon(pkg).then((path) {
+      if (mounted && path != null && path.isNotEmpty) {
+        setState(() => _iconPath = path);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_iconPath != null && File(_iconPath!).existsSync()) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(widget.borderRadius),
+        child: Image.file(
+          File(_iconPath!),
+          width: widget.size,
+          height: widget.size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => _fallback(),
+        ),
+      );
+    }
+    return _fallback();
+  }
+
+  Widget _fallback() {
+    return Container(
+      width: widget.size,
+      height: widget.size,
+      decoration: BoxDecoration(
+        color: const Color(0xFF00BFA5).withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(widget.borderRadius),
+      ),
+      child: Icon(
+        Icons.android_rounded,
+        color: const Color(0xFF00BFA5),
+        size: widget.size * 0.58,
+      ),
+    );
+  }
+}
+
 class FileIconWidget extends StatefulWidget {
   final FileItem item;
   final double size;
@@ -28,12 +111,23 @@ class _FileIconWidgetState extends State<FileIconWidget> {
   @override
   void initState() {
     super.initState();
+    if (widget.item.isDirectory) {
+      NativeChannel.folderLinksVersion.addListener(_onFolderLinksChanged);
+    }
     _loadNativePreview();
   }
 
   @override
   void didUpdateWidget(covariant FileIconWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.isDirectory != widget.item.isDirectory) {
+      if (oldWidget.item.isDirectory) {
+        NativeChannel.folderLinksVersion.removeListener(_onFolderLinksChanged);
+      }
+      if (widget.item.isDirectory) {
+        NativeChannel.folderLinksVersion.addListener(_onFolderLinksChanged);
+      }
+    }
     if (oldWidget.item.path != widget.item.path) {
       _thumbPath = null;
       _folderAppIconPath = null;
@@ -41,16 +135,56 @@ class _FileIconWidgetState extends State<FileIconWidget> {
     }
   }
 
+  @override
+  void dispose() {
+    if (widget.item.isDirectory) {
+      NativeChannel.folderLinksVersion.removeListener(_onFolderLinksChanged);
+    }
+    super.dispose();
+  }
+
+  void _onFolderLinksChanged() {
+    if (!mounted || !widget.item.isDirectory) return;
+    _folderAppIconPath = null;
+    _loadNativePreview();
+    setState(() {});
+  }
+
   void _loadNativePreview() {
     final item = widget.item;
     if (item.isDirectory) {
+      final linkedPkg = NativeChannel.getFolderAppLink(item.path);
+      if (linkedPkg == NativeChannel.noAppSentinel) {
+        _folderAppIconPath = null;
+        return;
+      }
+      if (linkedPkg != null && linkedPkg.isNotEmpty) {
+        final cachedCustom = NativeChannel.getCachedPackageIcon(linkedPkg);
+        if (cachedCustom != null) {
+          _folderAppIconPath = cachedCustom;
+          return;
+        }
+        NativeChannel.getPackageIcon(linkedPkg).then((path) {
+          if (mounted &&
+              NativeChannel.getFolderAppLink(item.path) == linkedPkg &&
+              path != null &&
+              path.isNotEmpty) {
+            setState(() => _folderAppIconPath = path);
+          }
+        });
+        return;
+      }
+
       final cachedApp = NativeChannel.getCachedFolderAppIcon(item.name);
       if (cachedApp != null) {
         _folderAppIconPath = cachedApp;
         return;
       }
       NativeChannel.getFolderAppIcon(item.name).then((path) {
-        if (mounted && path != null && path.isNotEmpty) {
+        if (mounted &&
+            NativeChannel.getFolderAppLink(item.path) == null &&
+            path != null &&
+            path.isNotEmpty) {
           setState(() => _folderAppIconPath = path);
         }
       });

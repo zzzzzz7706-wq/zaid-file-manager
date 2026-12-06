@@ -1118,6 +1118,11 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                       await FileDialogs.showPropertiesDialog(
                           context, singleItem);
                     }
+                  } else if (val == 'associate_app' &&
+                      singleItem != null &&
+                      singleItem.isDirectory) {
+                    c.clearSelection();
+                    await _showAssociateAppDialog(context, singleItem);
                   } else if (val == 'fav' &&
                       singleItem != null &&
                       singleItem.isDirectory) {
@@ -1142,6 +1147,16 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
                         contentPadding: EdgeInsets.zero,
                         leading: Icon(Icons.open_in_new_rounded, size: 20),
                         title: Text('فتح بواسطة...'),
+                      ),
+                    ),
+                  if (singleItem != null && singleItem.isDirectory)
+                    const PopupMenuItem(
+                      value: 'associate_app',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.apps_rounded, size: 20),
+                        title: Text('ربط بتطبيق'),
                       ),
                     ),
                   const PopupMenuItem(
@@ -1239,6 +1254,212 @@ class _FileBrowserScreenState extends State<FileBrowserScreen>
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _showAssociateAppDialog(
+    BuildContext context,
+    FileItem folder,
+  ) async {
+    String? selectedPkg = c.getFolderAssociatedApp(folder.path);
+    String searchQuery = '';
+    bool showSystem = false;
+    List<InstalledAppInfo>? allApps = NativeChannel.cachedInstalledApps;
+    bool loading = allApps == null;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDlgState) {
+            if (loading) {
+              NativeChannel.getInstalledApps().then((loaded) {
+                if (ctx.mounted && loading) {
+                  setDlgState(() {
+                    allApps = loaded;
+                    loading = false;
+                  });
+                }
+              });
+            }
+
+            final q = searchQuery.trim().toLowerCase();
+            final visibleApps = (allApps ?? const <InstalledAppInfo>[])
+                .where((a) => showSystem || !a.isSystemApp)
+                .where((a) =>
+                    q.isEmpty ||
+                    a.name.toLowerCase().contains(q) ||
+                    a.packageName.toLowerCase().contains(q))
+                .toList();
+
+            final primary = Theme.of(ctx).colorScheme.primary;
+
+            return AlertDialog(
+              titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+              contentPadding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'ربط بتطبيق',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    FormatUtils.toEnglishDigits(folder.name),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: double.maxFinite,
+                height: MediaQuery.of(ctx).size.height * 0.56,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                prefixIcon:
+                                    Icon(Icons.search_rounded, size: 19),
+                                hintText: 'ابحث عن تطبيق...',
+                                border: OutlineInputBorder(),
+                                contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 8),
+                              ),
+                              onChanged: (v) =>
+                                  setDlgState(() => searchQuery = v),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          FilterChip(
+                            label: const Text('النظام',
+                                style: TextStyle(fontSize: 11.5)),
+                            selected: showSystem,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (v) =>
+                                setDlgState(() => showSystem = v),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: loading
+                          ? const Center(child: CircularProgressIndicator())
+                          : ListView.separated(
+                              itemCount: 1 + visibleApps.length,
+                              separatorBuilder: (_, __) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (_, idx) {
+                                if (idx == 0) {
+                                  final noneSelected = selectedPkg == null;
+                                  return ListTile(
+                                    dense: true,
+                                    selected: noneSelected,
+                                    leading: Container(
+                                      width: 38,
+                                      height: 38,
+                                      decoration: BoxDecoration(
+                                        color: Colors.grey
+                                            .withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: const Icon(Icons.block_rounded,
+                                          color: Colors.grey, size: 20),
+                                    ),
+                                    title: const Text(
+                                      'بلا',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold),
+                                    ),
+                                    subtitle: const Text(
+                                      'إزالة ربط التطبيق عن هذا المجلد',
+                                      style: TextStyle(fontSize: 11),
+                                    ),
+                                    trailing: Icon(
+                                      noneSelected
+                                          ? Icons.radio_button_checked_rounded
+                                          : Icons.radio_button_off_rounded,
+                                      color: noneSelected
+                                          ? primary
+                                          : Colors.grey,
+                                    ),
+                                    onTap: () =>
+                                        setDlgState(() => selectedPkg = null),
+                                  );
+                                }
+
+                                final app = visibleApps[idx - 1];
+                                final isSel = selectedPkg == app.packageName;
+                                return ListTile(
+                                  dense: true,
+                                  selected: isSel,
+                                  leading: LazyAppIcon(
+                                    packageName: app.packageName,
+                                    size: 38,
+                                  ),
+                                  title: Text(
+                                    FormatUtils.toEnglishDigits(app.name),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w600),
+                                  ),
+                                  subtitle: Text(
+                                    app.packageName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textDirection: TextDirection.ltr,
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  trailing: Icon(
+                                    isSel
+                                        ? Icons.radio_button_checked_rounded
+                                        : Icons.radio_button_off_rounded,
+                                    color: isSel ? primary : Colors.grey,
+                                  ),
+                                  onTap: () => setDlgState(
+                                      () => selectedPkg = app.packageName),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('إلغاء'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await c.setFolderAssociatedApp(folder.path, selectedPkg);
+                    if (context.mounted) {
+                      _showFloatingToast(
+                        context,
+                        selectedPkg == null
+                            ? 'تم إلغاء ربط التطبيق عن المجلد'
+                            : 'تم ربط المجلد بالتطبيق بنجاح',
+                      );
+                    }
+                  },
+                  child: const Text('موافق'),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 

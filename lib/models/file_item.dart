@@ -92,15 +92,21 @@ class InstalledAppInfo {
   final String packageName;
   final String versionName;
   final String apkPath;
+  final List<String> splitApkPaths;
   final int sizeBytes;
+  final bool isSystemApp;
 
   const InstalledAppInfo({
     required this.name,
     required this.packageName,
     required this.versionName,
     required this.apkPath,
+    this.splitApkPaths = const [],
     required this.sizeBytes,
+    this.isSystemApp = false,
   });
+
+  bool get isSplitApk => splitApkPaths.isNotEmpty;
 }
 
 class FileItem {
@@ -167,7 +173,7 @@ class FileItem {
   };
 
   static const Set<String> archiveExtensions = {
-    'zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz',
+    'zip', 'apks', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz',
   };
 
   static const Set<String> textExtensions = {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
@@ -110,10 +111,11 @@ class FileManagerController extends ChangeNotifier {
   List<String> clipboardPaths = [];
   ClipboardOperation? clipboardOp;
 
-  // Bookmarks, pinned items & history
+  // Bookmarks, pinned items, folder-app links & history
   List<String> favorites = [];
   List<String> pinnedPaths = [];
   List<String> history = [];
+  Map<String, String> folderAppLinks = {};
   final Set<String> _safRequiredPaths = {};
 
   TabItem get activeTab => tabs[activeTabIndex];
@@ -146,6 +148,18 @@ class FileManagerController extends ChangeNotifier {
     favorites = _prefs!.getStringList('favorites') ?? [];
     pinnedPaths = _prefs!.getStringList('pinnedPaths') ?? [];
     history = _prefs!.getStringList('history') ?? [];
+    final rawLinks = _prefs!.getString('folder_app_links');
+    if (rawLinks != null && rawLinks.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawLinks) as Map<String, dynamic>;
+        folderAppLinks = decoded.map(
+          (k, v) => MapEntry(PathResolver.toCleanPath(k), v.toString()),
+        );
+      } catch (_) {
+        folderAppLinks = {};
+      }
+    }
+    NativeChannel.setAllFolderAppLinks(folderAppLinks);
 
     _opSub = NativeChannel.operationProgressStream.listen((data) {
       final isDone = data['isDone'] as bool? ?? false;
@@ -773,4 +787,26 @@ class FileManagerController extends ChangeNotifier {
   List<String> get existingHistory => history
       .where((e) => FileSystemEntity.typeSync(e) != FileSystemEntityType.notFound)
       .toList();
+
+  String? getFolderAssociatedApp(String folderPath) {
+    final val = folderAppLinks[PathResolver.toCleanPath(folderPath)];
+    if (val == null || val.isEmpty || val == NativeChannel.noAppSentinel) {
+      return null;
+    }
+    return val;
+  }
+
+  Future<void> setFolderAssociatedApp(
+      String folderPath, String? packageName) async {
+    final clean = PathResolver.toCleanPath(folderPath);
+    if (packageName == null || packageName.isEmpty) {
+      folderAppLinks[clean] = NativeChannel.noAppSentinel;
+      NativeChannel.updateFolderAppLink(clean, NativeChannel.noAppSentinel);
+    } else {
+      folderAppLinks[clean] = packageName;
+      NativeChannel.updateFolderAppLink(clean, packageName);
+    }
+    await _prefs?.setString('folder_app_links', jsonEncode(folderAppLinks));
+    notifyListeners();
+  }
 }

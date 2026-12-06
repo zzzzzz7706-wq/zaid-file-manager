@@ -35,11 +35,17 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.concurrent.Executors
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.zaid.filemanager/native"
@@ -174,6 +180,33 @@ class MainActivity : FlutterActivity() {
                     thumbExecutor.execute {
                         val apps = getInstalledApps()
                         runOnUiThread { result.success(apps) }
+                    }
+                }
+                "getAppIcon" -> {
+                    val pkg = call.argument<String>("packageName")
+                    if (pkg.isNullOrEmpty()) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    thumbExecutor.execute {
+                        val iconPath = getOrCreatePackageIcon(pkg)
+                        runOnUiThread { result.success(iconPath) }
+                    }
+                }
+                "backupApp" -> {
+                    val pkg = call.argument<String>("packageName") ?: ""
+                    val destDir = call.argument<String>("destDir") ?: ""
+                    if (pkg.isEmpty() || destDir.isEmpty()) {
+                        result.error("INVALID_ARG", "Missing packageName or destDir", null)
+                        return@setMethodCallHandler
+                    }
+                    thumbExecutor.execute {
+                        try {
+                            val savedPath = backupInstalledApp(pkg, destDir)
+                            runOnUiThread { result.success(savedPath) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("BACKUP_ERROR", e.message, null) }
+                        }
                     }
                 }
                 "openApp" -> {
@@ -476,12 +509,7 @@ class MainActivity : FlutterActivity() {
         return results
     }
 
-    private fun getOrCreateFolderAppIcon(folderName: String): String? {
-        val pkgName = when {
-            folderName.contains(".") && !folderName.startsWith(".") -> folderName
-            else -> knownFolderPackages[folderName.lowercase()]
-        } ?: return null
-
+    private fun getOrCreatePackageIcon(pkgName: String): String? {
         return try {
             val key = "pkg_${pkgName.hashCode()}.png"
             val outFile = File(thumbsDir(), key)
@@ -497,6 +525,14 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun getOrCreateFolderAppIcon(folderName: String): String? {
+        val pkgName = when {
+            folderName.contains(".") && !folderName.startsWith(".") -> folderName
+            else -> knownFolderPackages[folderName.lowercase()]
+        } ?: return null
+        return getOrCreatePackageIcon(pkgName)
     }
 
     private fun getApkDetails(rawPath: String): Map<String, Any?>? {
@@ -865,22 +901,100 @@ class MainActivity : FlutterActivity() {
         val packages = pm.getInstalledPackages(0)
         for (pkgInfo in packages) {
             val appInfo = pkgInfo.applicationInfo ?: continue
-            val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-            if (isSystem) continue
             val apkPath = appInfo.sourceDir ?: continue
             val apkFile = File(apkPath)
+            val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            val splits = appInfo.splitSourceDirs
+                ?.filter { File(it).exists() }
+                ?: emptyList()
+            var totalSize = if (apkFile.exists()) apkFile.length() else 0L
+            for (sp in splits) {
+                totalSize += File(sp).length()
+            }
             list.add(
                 mapOf(
                     "name" to (pm.getApplicationLabel(appInfo)?.toString() ?: pkgInfo.packageName),
                     "packageName" to pkgInfo.packageName,
                     "versionName" to (pkgInfo.versionName ?: ""),
                     "apkPath" to apkPath,
-                    "sizeBytes" to (if (apkFile.exists()) apkFile.length() else 0L)
+                    "splitApkPaths" to splits,
+                    "sizeBytes" to totalSize,
+                    "isSystemApp" to isSystem
                 )
             )
         }
         list.sortBy { (it["name"] as String).lowercase() }
         return list
+    }
+
+    private fun backupInstalledApp(pkgName: String, rawDestDir: String): String {
+        val pm = packageManager
+        val pkgInfo = pm.getPackageInfo(pkgName, 0)
+        val appInfo = pkgInfo.applicationInfo
+            ?: throw IllegalStateException("ApplicationInfo missing")
+        val baseApk = File(
+            appInfo.sourceDir ?: throw IllegalStateException("Base APK missing")
+        )
+        if (!baseApk.exists()) {
+            throw IllegalStateException("Base APK file not found")
+        }
+
+        val splits = appInfo.splitSourceDirs
+            ?.map { File(it) }
+            ?.filter { it.exists() && it.isFile }
+            ?: emptyList()
+
+        val outDir = File(PathResolver.toFsPath(rawDestDir))
+        if (!outDir.exists()) outDir.mkdirs()
+
+        val rawLabel = pm.getApplicationLabel(appInfo)?.toString() ?: pkgName
+        val safeLabel = rawLabel
+            .replace(Regex("[^\\w\\u0600-\\u06FF\\-.]"), "_")
+            .ifEmpty { pkgName }
+        val ver = (pkgInfo.versionName ?: "1.0")
+            .replace(Regex("[^\\w\\-.]"), "_")
+
+        if (splits.isEmpty()) {
+            val outFile = File(outDir, "${safeLabel}_${ver}.apk")
+            baseApk.copyTo(outFile, overwrite = true)
+            return PathResolver.toCleanPath(outFile.absolutePath)
+        } else {
+            val outFile = File(outDir, "${safeLabel}_${ver}.apks")
+            val buffer = ByteArray(64 * 1024)
+            val seenNames = HashSet<String>()
+            seenNames.add("base.apk")
+
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { zos ->
+                zos.setLevel(Deflater.BEST_SPEED)
+                val entries = ArrayList<Pair<String, File>>(1 + splits.size)
+                entries.add("base.apk" to baseApk)
+                for ((idx, sp) in splits.withIndex()) {
+                    var entryName = sp.name
+                    if (!entryName.endsWith(".apk", ignoreCase = true)) {
+                        entryName = "split_$idx.apk"
+                    }
+                    if (!seenNames.add(entryName)) {
+                        entryName = "split_${idx}_$entryName"
+                        seenNames.add(entryName)
+                    }
+                    entries.add(entryName to sp)
+                }
+
+                for ((entryName, apkFile) in entries) {
+                    val zipEntry = ZipEntry(entryName)
+                    zipEntry.time = apkFile.lastModified()
+                    zos.putNextEntry(zipEntry)
+                    BufferedInputStream(FileInputStream(apkFile)).use { ins ->
+                        var read: Int
+                        while (ins.read(buffer).also { read = it } != -1) {
+                            zos.write(buffer, 0, read)
+                        }
+                    }
+                    zos.closeEntry()
+                }
+            }
+            return PathResolver.toCleanPath(outFile.absolutePath)
+        }
     }
 
     private fun getLocalIpAddress(): String {
