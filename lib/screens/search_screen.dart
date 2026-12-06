@@ -20,14 +20,13 @@ class _SearchIsolateArgs {
   final String rootPath;
   final String query;
   final bool showHidden;
-  final int maxResults;
+  final int maxResults = 500;
 
   const _SearchIsolateArgs({
     required this.sendPort,
     required this.rootPath,
     required this.query,
     required this.showHidden,
-    this.maxResults = 500,
   });
 }
 
